@@ -42,7 +42,7 @@ def profile(semantic_session):  # noqa: F811 - imported pytest fixture
 
 def run_profile(profile, question, *, selected_file=True):
     session, org, user, folder, chunks = profile
-    provider = FakeProvider({question: [1, 0]}, answer="Allstacks desde junho de 2025 [1].")
+    provider = FakeProvider({question: [1, 0]}, answer="Northwind desde junho de 2025 [1].")
     from app.core.scoping import OrganizationScope
 
     result = QuestionService(session, provider).ask(
@@ -54,9 +54,9 @@ def run_profile(profile, question, *, selected_file=True):
 
 
 @pytest.mark.parametrize("question", [
-    "Em quais empresas o Vitor trabalhou e quando?",
-    "Qual foi o último emprego do Vitor?",
-    "Quanto tempo o Vitor trabalhou na Estoca?",
+    "Em quais empresas o Alex trabalhou e quando?",
+    "Qual foi o último emprego do Alex?",
+    "Quanto tempo o Alex trabalhou na Logistra?",
 ])
 def test_profile_content_keeps_full_chunks_latest_job_and_document_order(profile, question):
     result, evidence = run_profile(profile, question)
@@ -65,7 +65,7 @@ def test_profile_content_keeps_full_chunks_latest_job_and_document_order(profile
         assert item.text in text  # Includes facts beyond 500 characters and chunk tails.
     assert len(evidence) == 1  # All relevant adjacent pages become one continuous passage.
     assert evidence[0].chunk_ids == tuple(item.id for item in profile[-1])
-    assert text.index("Allstacks") < text.index("Estoca") < text.index("Cloudiabot") < text.index("Wasion International")
+    assert text.index("Northwind") < text.index("Logistra") < text.index("Botwave") < text.index("Voltaris International")
     assert "June 2025 - Present (8 months)" in text
     assert "February 2023 - June 2025 (2 years 5 months)" in text
     assert result.citations[0].source_url == "https://drive.example.test/Profile.pdf"
@@ -80,7 +80,7 @@ def test_bounded_neighbors_rescue_below_threshold_continuation(profile):
     session.commit()
     _, evidence = run_profile(profile, "Quando ocorreu essa experiência profissional?", selected_file=False)
     text = "\n".join(item.excerpt for item in evidence)
-    assert chunks[1].text in text  # Allstacks: below threshold, beside the strongest seed.
+    assert chunks[1].text in text  # Northwind: below threshold, beside the strongest seed.
     assert chunks[3].text in text
     assert chunks[0].text not in text  # Expansion is bounded; it cannot recursively flood a file.
     assert chunks[4].text not in text
@@ -93,18 +93,18 @@ def passage(text, position, score=0.9, document_id=None):
 
 
 def test_adjacent_overlap_is_removed_but_distinct_facts_are_merged_in_order():
-    first = passage("Allstacks June 2025. Python Django and PostgreSQL.", 1)
-    second = passage("Python Django and PostgreSQL. Estoca February 2023.", 2,
+    first = passage("Northwind June 2025. Python Django and PostgreSQL.", 1)
+    second = passage("Python Django and PostgreSQL. Logistra February 2023.", 2,
                      score=1.0, document_id=first.document_id)
     selected = _select_diverse_evidence([second, first])
     assert len(selected) == 1
-    assert selected[0].excerpt == "Allstacks June 2025. Python Django and PostgreSQL. Estoca February 2023."
+    assert selected[0].excerpt == "Northwind June 2025. Python Django and PostgreSQL. Logistra February 2023."
     assert selected[0].chunk_ids == (first.chunk_id, second.chunk_id)
 
 
 def test_nonadjacent_shared_vocabulary_is_not_deduplicated():
-    first = passage("Python Django team. Allstacks June 2025.", 1)
-    second = passage("Python Django team. Wasion January 2021.", 4, document_id=first.document_id)
+    first = passage("Python Django team. Northwind June 2025.", 1)
+    second = passage("Python Django team. Voltaris January 2021.", 4, document_id=first.document_id)
     assert len(_select_diverse_evidence([second, first])) == 2
 
 
@@ -124,8 +124,8 @@ def test_summary_no_longer_discards_adjacent_distinct_jobs(profile):
     document = session.get(Document, chunks[0].document_id)
     evidence = _document_summary_evidence([(document, item) for item in chunks],
                                           {folder.id: "google"}, "Resumo do Profile.pdf")
-    assert "Allstacks" in "\n".join(item.excerpt for item in evidence)
-    assert "Wasion International" in "\n".join(item.excerpt for item in evidence)
+    assert "Northwind" in "\n".join(item.excerpt for item in evidence)
+    assert "Voltaris International" in "\n".join(item.excerpt for item in evidence)
     assert len(evidence) == 1
     assert evidence[0].chunk_ids == tuple(item.id for item in chunks)
 
@@ -146,7 +146,7 @@ def test_selected_file_is_read_even_when_every_embedding_is_below_threshold(prof
     for item in chunks:
         item.embedding = [0, 1]
     session.commit()
-    result, evidence = run_profile(profile, "Quanto tempo trabalhou na Estoca?")
+    result, evidence = run_profile(profile, "Quanto tempo trabalhou na Logistra?")
     assert result.confidence == "supported"
     assert chunks[2].text in evidence[0].excerpt
 
@@ -188,7 +188,7 @@ def test_synthesis_request_contains_full_evidence_and_allows_cited_enumeration(p
 
     def post(_endpoint, payload):
         requests.append(payload)
-        return {"output_text": '{"answer":"Allstacks [1].","citations":[1]}'}
+        return {"output_text": '{"answer":"Northwind [1].","citations":[1]}'}
 
     provider = OpenAIQuestionProvider(None)
     monkeypatch.setattr(provider, "_post", post)

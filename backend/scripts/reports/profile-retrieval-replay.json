@@ -3,7 +3,7 @@
   "cases": [
     {
       "id": "companies",
-      "question": "Em quais empresas o Vitor trabalhou e quando?",
+      "question": "Em quais empresas o Alex trabalhou e quando?",
       "expected": [
         1,
         2,
@@ -24,12 +24,12 @@
       "context_chars": 7869,
       "passages": 1,
       "linked_citations": 1,
-      "answer": "Direct answer:\nVitor trabalhou nas seguintes empresas e períodos, conforme o perfil:\n\n- Allstacks — June 2025 - Present (8 months) (fonte 1)\n- Estoca — February 2023 - June 2025 (2 years 5 months) (fonte 1)\n- Cloudiabot — September 2021 - January 2023 (1 year 5 months) (fonte 1)\n- Wasion International — January 2021 - August 2021 (8 months) (fonte 1)",
+      "answer": "Direct answer:\nVitor trabalhou nas seguintes empresas e períodos, conforme o perfil:\n\n- Northwind — June 2025 - Present (8 months) (fonte 1)\n- Logistra — February 2023 - June 2025 (2 years 5 months) (fonte 1)\n- Botwave — September 2021 - January 2023 (1 year 5 months) (fonte 1)\n- Voltaris International — January 2021 - August 2021 (8 months) (fonte 1)",
       "retrieval_status": "sufficient_evidence"
     },
     {
       "id": "latest",
-      "question": "Qual foi o último emprego do Vitor?",
+      "question": "Qual foi o último emprego do Alex?",
       "expected": [
         1
       ],
@@ -48,12 +48,12 @@
       "context_chars": 7869,
       "passages": 1,
       "linked_citations": 1,
-      "answer": "O último emprego listado é \"Software Engineer\" na Allstacks — registrado como \"June 2025 - Present\" — em Raleigh, Carolina do Norte (fonte 1).",
+      "answer": "O último emprego listado é \"Software Engineer\" na Northwind — registrado como \"June 2025 - Present\" — em Austin, Texas (fonte 1).",
       "retrieval_status": "sufficient_evidence"
     },
     {
-      "id": "duration-estoca",
-      "question": "Quanto tempo o Vitor trabalhou na Estoca?",
+      "id": "duration-logistra",
+      "question": "Quanto tempo o Alex trabalhou na Logistra?",
       "expected": [
         2
       ],
@@ -72,12 +72,12 @@
       "context_chars": 7869,
       "passages": 1,
       "linked_citations": 1,
-      "answer": "Vitor trabalhou na Estoca de fevereiro de 2023 a junho de 2025 — total de 2 anos e 5 meses (fonte 1).",
+      "answer": "Alex trabalhou na Logistra de fevereiro de 2023 a junho de 2025 — total de 2 anos e 5 meses (fonte 1).",
       "retrieval_status": "sufficient_evidence"
     },
     {
-      "id": "duration-cloudiabot",
-      "question": "Quanto tempo o Vitor trabalhou na Cloudiabot?",
+      "id": "duration-botwave",
+      "question": "Quanto tempo o Alex trabalhou na Botwave?",
       "expected": [
         3
       ],
@@ -96,7 +96,7 @@
       "context_chars": 7869,
       "passages": 1,
       "linked_citations": 1,
-      "answer": "Vitor trabalhou na Cloudiabot por 1 ano e 5 meses (setembro de 2021 a janeiro de 2023) (fonte 1).",
+      "answer": "Alex trabalhou na Botwave por 1 ano e 5 meses (setembro de 2021 a janeiro de 2023) (fonte 1).",
       "retrieval_status": "sufficient_evidence"
     }
   ],

@@ -31,10 +31,10 @@ QUESTION = "Quais arquivos temos nessa pasta e me de uma explicacao resumida sob
 
 # The wall of text of the reported screenshot: Profile.pdf's first indexed chunk.
 PROFILE_CHUNK = (
-    "Contact vitorlperez1@gmail.com perez-1992a01a4 (LinkedIn) Top Skills Grafana LLM Generative AI "
+    "Contact candidate@example.com perez-example-candidate (LinkedIn) Top Skills Grafana LLM Generative AI "
     "Languages Inglês (Full Professional) Certifications Python & MySQL Git completo: Do básico ao avançado "
-    "Vitor Perez Software Engineer | Back-end | Python | LLM's | Generative AI | Django | Fast API | AWS | "
-    "CI/CD Manaus, Amazonas, Brazil Summary I am a Full Stack Software Engineer with 5 years of experience "
+    "Alex Moreira Software Engineer | Back-end | Python | LLM's | Generative AI | Django | Fast API | AWS | "
+    "CI/CD Recife, Pernambuco, Brazil Summary I am a Full Stack Software Engineer with 5 years of experience "
     "specializing in Python, particularly with frameworks like Django and FastAPI. Throughout my career, I "
     "have worked across diverse industries, including AI and generative systems, chatbot automation, "
     "logistics, and manufacturing, where I've gained valuable hands-on experience building scalable, "
@@ -43,7 +43,7 @@ PROFILE_CHUNK = (
     "Experience implementing LLMs and LangChain for practical AI solutions, enhancing user experiences "
     "through intelligent automation and generative systems. Page 1 of 5"
 )
-PROFILE_SECOND_CHUNK = "Experience Allstacks Software Engineer building AI agents for engineering analytics."
+PROFILE_SECOND_CHUNK = "Experience Northwind Software Engineer building AI agents for engineering analytics."
 GRAVIDADE_CHUNK = "A GRAVIDADE DO PECADO DE IMPUREZA"
 
 

@@ -10,7 +10,7 @@ import { answerWithSources } from "../app/answer-blocks.ts";
 const render = (text, fileNames = [], onCite = () => {}) => renderToStaticMarkup(createElement(AnswerMarkdown, { text, fileNames, onCite }));
 
 test("loose numbered items render one continuous ol, preserving start and paragraph citations", () => {
-  const html = render("3. Wasion (fonte 1).\n\n   Destaque (fonte 2).\n\n4. Cloudiabot (fonte 1).\n\n5. Estoca (fonte 2).\n\n6. Allstacks (fonte 3).", ["A", "B", "C"]);
+  const html = render("3. Voltaris (fonte 1).\n\n   Destaque (fonte 2).\n\n4. Botwave (fonte 1).\n\n5. Logistra (fonte 2).\n\n6. Northwind (fonte 3).", ["A", "B", "C"]);
   assert.equal((html.match(/<ol\b/g) ?? []).length, 1);
   assert.match(html, /<ol[^>]*start="3"/);
   assert.equal((html.match(/<li>/g) ?? []).length, 4);

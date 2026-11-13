@@ -2,7 +2,7 @@
 
 **Applicant:** ArquivIO, operated by VL PEREZ LTDA (CNPJ 61.265.563/0001-04), R Virola 66, Dom Pedro I, Manaus/AM, Brazil, CEP 69040-360  
 **Date:** October 13, 2026  
-**Contact:** Vitor Perez, Founder/CEO · lagevitor.dev@gmail.com · +55 92 8271-9710  
+**Contact:** Vitor Perez, Founder/CEO · lagevitor.dev@gmail.com  
 **Reply requested by:** October 27, 2026
 
 ## 1. Company and application overview
@@ -182,5 +182,5 @@ Could you reply with a quote by October 27, 2026? We can sign an NDA first if yo
 Thank you,  
 Vitor Perez  
 Founder/CEO, ArquivIO  
-lagevitor.dev@gmail.com · +55 92 8271-9710  
+lagevitor.dev@gmail.com  
 https://www.arquivio.com.br

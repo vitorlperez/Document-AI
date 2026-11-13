@@ -11,11 +11,11 @@
         "ordinals": [],
         "tool": "retrieve_evidence",
         "query": "",
-        "standalone_query": "Qual foi o último emprego registrado para Vitor nas fontes listadas no Profile.pdf?"
+        "standalone_query": "Qual foi o último emprego registrado para Alex nas fontes listadas no Profile.pdf?"
       },
       "classifier_instructions_sha256": "e17c19b71466ad0fa6b9014a46eb63f29fd3a3f0d64a2f3012d24488cc4c027a",
       "embedding_queries": [
-        "Qual foi o último emprego registrado para Vitor nas fontes listadas no Profile.pdf?"
+        "Qual foi o último emprego registrado para Alex nas fontes listadas no Profile.pdf?"
       ],
       "resolved_context": {
         "providers": [
@@ -32,7 +32,7 @@
         "tools": [
           "retrieve_evidence"
         ],
-        "standalone_query": "Qual foi o último emprego registrado para Vitor nas fontes listadas no Profile.pdf?"
+        "standalone_query": "Qual foi o último emprego registrado para Alex nas fontes listadas no Profile.pdf?"
       },
       "expected": [
         1
@@ -68,11 +68,11 @@
         "ordinals": [],
         "tool": "previous_answer",
         "query": "",
-        "standalone_query": "Qual é o último emprego listado para Vitor no Profile.pdf?"
+        "standalone_query": "Qual é o último emprego listado para Alex no Profile.pdf?"
       },
       "classifier_instructions_sha256": "e17c19b71466ad0fa6b9014a46eb63f29fd3a3f0d64a2f3012d24488cc4c027a",
       "embedding_queries": [
-        "Qual é o último emprego listado para Vitor no Profile.pdf?"
+        "Qual é o último emprego listado para Alex no Profile.pdf?"
       ],
       "resolved_context": {
         "providers": [
@@ -89,7 +89,7 @@
         "tools": [
           "retrieve_evidence"
         ],
-        "standalone_query": "Qual é o último emprego listado para Vitor no Profile.pdf?"
+        "standalone_query": "Qual é o último emprego listado para Alex no Profile.pdf?"
       },
       "expected": [
         1
@@ -125,11 +125,11 @@
         "ordinals": [],
         "tool": "previous_answer",
         "query": "",
-        "standalone_query": "Qual foi o tempo total que Vitor ficou no Allstacks como Software Engineer desde junho de 2025 até o presente?"
+        "standalone_query": "Qual foi o tempo total que Alex ficou no Northwind como Software Engineer desde junho de 2025 até o presente?"
       },
       "classifier_instructions_sha256": "e17c19b71466ad0fa6b9014a46eb63f29fd3a3f0d64a2f3012d24488cc4c027a",
       "embedding_queries": [
-        "Qual foi o tempo total que Vitor ficou no Allstacks como Software Engineer desde junho de 2025 até o presente?"
+        "Qual foi o tempo total que Alex ficou no Northwind como Software Engineer desde junho de 2025 até o presente?"
       ],
       "resolved_context": {
         "providers": [
@@ -146,7 +146,7 @@
         "tools": [
           "retrieve_evidence"
         ],
-        "standalone_query": "Qual foi o tempo total que Vitor ficou no Allstacks como Software Engineer desde junho de 2025 até o presente?"
+        "standalone_query": "Qual foi o tempo total que Alex ficou no Northwind como Software Engineer desde junho de 2025 até o presente?"
       },
       "expected": [
         1
@@ -182,11 +182,11 @@
         "ordinals": [],
         "tool": "retrieve_evidence",
         "query": "",
-        "standalone_query": "Qual é o cargo registrado no emprego mais recente de Vitor, conforme consta no Profile.pdf?"
+        "standalone_query": "Qual é o cargo registrado no emprego mais recente de Alex, conforme consta no Profile.pdf?"
       },
       "classifier_instructions_sha256": "e17c19b71466ad0fa6b9014a46eb63f29fd3a3f0d64a2f3012d24488cc4c027a",
       "embedding_queries": [
-        "Qual é o cargo registrado no emprego mais recente de Vitor, conforme consta no Profile.pdf?"
+        "Qual é o cargo registrado no emprego mais recente de Alex, conforme consta no Profile.pdf?"
       ],
       "resolved_context": {
         "providers": [
@@ -203,7 +203,7 @@
         "tools": [
           "retrieve_evidence"
         ],
-        "standalone_query": "Qual é o cargo registrado no emprego mais recente de Vitor, conforme consta no Profile.pdf?"
+        "standalone_query": "Qual é o cargo registrado no emprego mais recente de Alex, conforme consta no Profile.pdf?"
       },
       "expected": [
         1

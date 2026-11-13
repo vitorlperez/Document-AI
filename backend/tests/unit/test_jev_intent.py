@@ -17,8 +17,8 @@ from tests.unit.test_semantic_questions import session as semantic_session  # no
 
 DATABASE_URL = "postgresql://user:password@localhost:5432/db"
 HISTORY = [
-    {"role": "user", "content": "Onde o Vitor trabalhou de 2023 a 2025?"},
-    {"role": "assistant", "content": "Na Estoca, como Software Engineer [1]."},
+    {"role": "user", "content": "Onde o Alex trabalhou de 2023 a 2025?"},
+    {"role": "assistant", "content": "Na Logistra, como Software Engineer [1]."},
 ]
 
 
@@ -91,11 +91,11 @@ def test_follow_up_fact_question_joins_the_conversation(monkeypatch: pytest.Monk
     decision = parse_intent(raw, listed_files=0)
 
     assert decision.retrieval_query == (
-        "quanto tempo ele ficou lá? (contexto da conversa: Onde o Vitor trabalhou de 2023 a 2025? — "
-        "Na Estoca, como Software Engineer.)"
+        "quanto tempo ele ficou lá? (contexto da conversa: Onde o Alex trabalhou de 2023 a 2025? — "
+        "Na Logistra, como Software Engineer.)"
     )
     # The answer model gets the referenced question, not the previous answer's facts.
-    assert decision.standalone_query == "quanto tempo ele ficou lá? (em referência a: Onde o Vitor trabalhou de 2023 a 2025?)"
+    assert decision.standalone_query == "quanto tempo ele ficou lá? (em referência a: Onde o Alex trabalhou de 2023 a 2025?)"
 
 
 def test_self_contained_question_keeps_the_message(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -185,7 +185,7 @@ def test_settings_select_the_intent_engine(semantic_session: Session) -> None:  
 
 def test_injected_classifier_decides_instead_of_the_provider(semantic_session: Session) -> None:  # noqa: F811
     scope, user, _node, _document = _profile_library(semantic_session)
-    provider = IntentProvider(intent=_intent("list_files"), vectors={"O que sabemos sobre o Vitor?": [0.0, 1.0]})
+    provider = IntentProvider(intent=_intent("list_files"), vectors={"O que sabemos sobre o Alex?": [0.0, 1.0]})
 
     class Decider:
         calls = 0
@@ -198,7 +198,7 @@ def test_injected_classifier_decides_instead_of_the_provider(semantic_session: S
         semantic_session, provider, limits=AgentLimits(),
         intent_classifier=Decider(),
     ).ask(
-        scope=scope, user_id=user.id, question="O que sabemos sobre o Vitor?", providers=["google_drive"],
+        scope=scope, user_id=user.id, question="O que sabemos sobre o Alex?", providers=["google_drive"],
         mentions=[], history=[],
     )
 
@@ -210,8 +210,8 @@ def test_retrieval_searches_the_joined_text_and_the_answer_gets_the_question(
     semantic_session: Session,  # noqa: F811
 ) -> None:
     scope, user, _node, _document = _profile_library(semantic_session)
-    retrieval = "quanto tempo ele ficou lá? (contexto da conversa: Onde o Vitor trabalhou?)"
-    answer_question = "quanto tempo ele ficou lá? (em referência a: Onde o Vitor trabalhou?)"
+    retrieval = "quanto tempo ele ficou lá? (contexto da conversa: Onde o Alex trabalhou?)"
+    answer_question = "quanto tempo ele ficou lá? (em referência a: Onde o Alex trabalhou?)"
     provider = IntentProvider(vectors={retrieval: [0.0, 1.0]})
 
     class Decider:
@@ -231,7 +231,7 @@ def test_retrieval_searches_the_joined_text_and_the_answer_gets_the_question(
 def test_a_failing_jev_call_falls_back_to_the_llm_classifier(semantic_session: Session) -> None:  # noqa: F811
     scope, user, _node, _document = _profile_library(semantic_session)
     provider = IntentProvider(
-        intent=_intent("conversation", target="library"), vectors={"O que sabemos sobre o Vitor?": [0.0, 1.0]},
+        intent=_intent("conversation", target="library"), vectors={"O que sabemos sobre o Alex?": [0.0, 1.0]},
     )
 
     class Down:
@@ -241,7 +241,7 @@ def test_a_failing_jev_call_falls_back_to_the_llm_classifier(semantic_session: S
     _result, tools, _references = AgentService(
         semantic_session, provider, AgentLimits(), intent_classifier=Down(),
     ).ask(
-        scope=scope, user_id=user.id, question="O que sabemos sobre o Vitor?", providers=["google_drive"],
+        scope=scope, user_id=user.id, question="O que sabemos sobre o Alex?", providers=["google_drive"],
         mentions=[], history=[],
     )
 

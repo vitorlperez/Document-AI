@@ -2,9 +2,9 @@
 
 ## Causa raiz comprovada
 
-A conversa persistida mostra a primeira pergunta “Em quais empresas o Vitor trabalhou e quando?” respondida com quatro empresas, versões divergentes dos períodos e sete fontes vinculadas. O segundo turno “Qual foi o último emprego?” foi classificado como `list_files/library`; a execução caiu em `plan_rejected`, buscou a biblioteca e terminou em `invalid_generation_output`, com zero citações.
+A conversa persistida mostra a primeira pergunta “Em quais empresas o Alex trabalhou e quando?” respondida com quatro empresas, versões divergentes dos períodos e sete fontes vinculadas. O segundo turno “Qual foi o último emprego?” foi classificado como `list_files/library`; a execução caiu em `plan_rejected`, buscou a biblioteca e terminou em `invalid_generation_output`, com zero citações.
 
-No replay independente do follow-up com o primeiro turno persistido, o classificador escolheu `ask_content/library` e escreveu “Qual foi o último emprego de Vitor?” em `query`. Esse campo serve apenas à busca por nome de arquivo e era descartado para `retrieve_evidence`. O embedding recebeu a pergunta crua. O histórico entregue ao classificador terminava em 500 caracteres, antes de Allstacks. As fontes históricas não foram escolhidas como alvo.
+No replay independente do follow-up com o primeiro turno persistido, o classificador escolheu `ask_content/library` e escreveu “Qual foi o último emprego de Alex?” em `query`. Esse campo serve apenas à busca por nome de arquivo e era descartado para `retrieve_evidence`. O embedding recebeu a pergunta crua. O histórico entregue ao classificador terminava em 500 caracteres, antes de Northwind. As fontes históricas não foram escolhidas como alvo.
 
 A única evidência enviada ao LLM foi `BANCO DE PERGUNTAS - ENTREVISTA RH.pdf`, score **0,53887**, 2932 caracteres; os candidatos de currículo visíveis no top-15 tiveram scores até **0,39481**, abaixo de `MIN_EVIDENCE_SCORE=0.45`. O LLM retornou `Insufficient evidence.`. Portanto a recusa observada **não foi um gate determinístico sem candidatos**: o gate eliminou os currículos, o modelo recebeu a fonte errada e abstém; o tratamento de geração inválida apagou também a fonte consultada. O texto da recusa está em `agent.py:_honest_insufficient` (linha 795 antes da alteração). Os logs `docker compose logs api --since 30m` confirmam um candidato e `provider_outcome=invalid_output`. O comando solicitado com `backend` retornou `no such service`; o serviço real é `api`.
 
@@ -23,7 +23,7 @@ Não há listas de palavras por pergunta nem regra específica de empresa. O mod
 
 ## Mini eval real antes/depois
 
-Extensão do mini eval de `profile_retrieval_cases.json`, em `followup_eval_cases.json`, agora com quatro follow-ups sem nova seleção. Usa banco, embeddings e classificador reais da stack local; geração mockada captura exatamente os chunks que a síntese receberia. As perguntas de duração e cargo acrescentam uma resposta-fixture explícita identificando Allstacks, isolando a resolução de “lá” e de cargo. A primeira resposta base é a conversa persistida do usuário. Os vetores são armazenados somente em `/tmp`; todas as transações de uso são revertidas.
+Extensão do mini eval de `profile_retrieval_cases.json`, em `followup_eval_cases.json`, agora com quatro follow-ups sem nova seleção. Usa banco, embeddings e classificador reais da stack local; geração mockada captura exatamente os chunks que a síntese receberia. As perguntas de duração e cargo acrescentam uma resposta-fixture explícita identificando Northwind, isolando a resolução de “lá” e de cargo. A primeira resposta base é a conversa persistida do usuário. Os vetores são armazenados somente em `/tmp`; todas as transações de uso são revertidas.
 
 Recall conta o chunk 1 esperado de `Profile.pdf`. Fatos visíveis conta textos literais no contexto, não acerto de uma resposta simulada. Proveniência original de chunks é considerada após a mescla. Os cinco chunks do perfil se tornam um trecho completo de 7869 caracteres.
 
@@ -39,9 +39,9 @@ Os relatórios brutos são `followup-before.json` e `followup-after.json`. O has
 
 ## Replay com LLM real
 
-`followup-replay.json` inclui primeira pergunta ampla gerada novamente com LLM real e oito citações vinculadas. Sem nova seleção, “Qual foi o último emprego?” retorna **Software Engineer na Allstacks; June 2025 - Present**, com `(fonte 1)` e link de `Profile.pdf`. Os outros três follow-ups também responderam com fonte vinculada: Allstacks, **8 meses conforme registrado no documento**, e **Software Engineer**. Não foi recalculado o registro `Present` em relação à data atual.
+`followup-replay.json` inclui primeira pergunta ampla gerada novamente com LLM real e oito citações vinculadas. Sem nova seleção, “Qual foi o último emprego?” retorna **Software Engineer na Northwind; June 2025 - Present**, com `(fonte 1)` e link de `Profile.pdf`. Os outros três follow-ups também responderam com fonte vinculada: Northwind, **8 meses conforme registrado no documento**, e **Software Engineer**. Não foi recalculado o registro `Present` em relação à data atual.
 
-Um replay adicional **antes**, com a primeira resposta gerada novamente, teve sucesso: o classificador antigo dessa vez escolheu `ask_content/previous_answer_files` e o follow-up respondeu Allstacks com link, mesmo usando a query crua. Registro: `followup-sequence-before.json`. Isso confirma que a falha dependia da decisão do classificador; a reprodução com o primeiro turno real persistido recusou, mas não se afirma que todo replay do código anterior falha. O escopo herdado de `e983721` já funcionava quando escolhido corretamente.
+Um replay adicional **antes**, com a primeira resposta gerada novamente, teve sucesso: o classificador antigo dessa vez escolheu `ask_content/previous_answer_files` e o follow-up respondeu Northwind com link, mesmo usando a query crua. Registro: `followup-sequence-before.json`. Isso confirma que a falha dependia da decisão do classificador; a reprodução com o primeiro turno real persistido recusou, mas não se afirma que todo replay do código anterior falha. O escopo herdado de `e983721` já funcionava quando escolhido corretamente.
 
 O fluxo é `AgentService` completo, incluindo classificação, resolução de catálogo, embeddings, síntese e citações. A execução posterior usa cópia isolada de código no próprio container, sem alterar o processo da API ou reiniciar a stack. As respostas não foram persistidas.
 

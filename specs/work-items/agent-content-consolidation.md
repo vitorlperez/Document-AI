@@ -37,7 +37,7 @@ determinística aceita só conteúdo idêntico, sem confundir nomes similares ou
 índices fora do escopo continuam inválidos. Nenhuma regra por palavras da pergunta foi adicionada.
 
 O primeiro replay posterior mostrou citações repetidas e abstenção por validação; o
-segundo respondeu curto mas omitiu Allstacks presente na evidência. O catálogo geral de
+segundo respondeu curto mas omitiu Northwind presente na evidência. O catálogo geral de
 blocos foi separado do prompt factual para eliminar a abertura obrigatória e a competição
 com a instrução de consolidação. Replay final: quatro empresas, 289 caracteres,
 Profile.pdf com link, 12,52 segundos; antes: fallback de 17.603 caracteres, 25,85 segundos.

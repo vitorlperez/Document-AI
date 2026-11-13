@@ -42,7 +42,7 @@ quatro passagens completas.
 
 ## Replay real pareado
 
-Pergunta: **Em quais empresas o Vitor trabalhou e quando?**
+Pergunta: **Em quais empresas o Alex trabalhou e quando?**
 Classificador, embeddings e geração reais; sem histórico/menções, Google Drive.
 Transações de uso revertidas. Código posterior executado por PYTHONPATH isolado,
 sem alterar o processo da API. As 28 passagens e seus hashes são idênticos:
@@ -64,10 +64,10 @@ O corpo completo, com prompt efetivamente enviado, foi preservado no host em
 Resposta final efetiva do serviço:
 
 ```text
-Wasion International — jan-2021 a ago-2021 (fonte 1)
-Cloudiabot (Cloudia Bot) — set-2021 a jan-2023 (fonte 1)
-Estoca — fev-2023 a jun-2025 (registro indica término em jun-2025 em algumas versões) (fonte 1)
-Allstacks — jun-2025 a Present/Agora (registro indica início em jun-2025) (fonte 1)
+Voltaris International — jan-2021 a ago-2021 (fonte 1)
+Botwave (Cloudia Bot) — set-2021 a jan-2023 (fonte 1)
+Logistra — fev-2023 a jun-2025 (registro indica término em jun-2025 em algumas versões) (fonte 1)
+Northwind — jun-2025 a Present/Agora (registro indica início em jun-2025) (fonte 1)
 ```
 
 Os marcadores raw do LLM usam [7], remapeados para fonte 1 da lista vinculada ao
@@ -80,7 +80,7 @@ modelo, esforço, métricas, nomes/hashes das passagens e resposta raw/final; om
 excertos privados e URLs. A redução medida é **98,36%**, mantendo quatro empresas.
 
 Replays intermediários mostraram (1) índices repetidos rejeitados pela validação
-e (2) resposta curta que omitia Allstacks. Ambos foram investigados antes de
+e (2) resposta curta que omitia Northwind. Ambos foram investigados antes de
 ajustar o contrato: normalização dos índices e prompt factual próprio. A medição
 é uma amostra, não uma garantia estatística de cobertura/concisão de todo o corpus.
 

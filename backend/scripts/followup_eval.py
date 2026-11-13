@@ -69,7 +69,7 @@ def main():
     report['intent_instructions_sha256'] = hashlib.sha256(INTENT_INSTRUCTIONS.encode()).hexdigest()
     with Session(build_engine(settings)) as session:
         seed = session.scalars(select(ConversationMessage).where(
-            ConversationMessage.content == 'Em quais empresas o Vitor trabalhou e quando?'
+            ConversationMessage.content == 'Em quais empresas o Alex trabalhou e quando?'
         ).order_by(ConversationMessage.created_at.desc())).first()
         if seed is None:
             raise SystemExit('No companies transcript seed')
@@ -107,7 +107,7 @@ def main():
                 messages.extend([
                     ConversationMessage(role='user', content='Qual foi o último emprego?'),
                     ConversationMessage(role='assistant',
-                        content='O emprego mais recente do Vitor é Allstacks: Software Engineer, June 2025 - Present (8 months).',
+                        content='O emprego mais recente do Alex é Northwind: Software Engineer, June 2025 - Present (8 months).',
                         response={'citations': [{'document_id': str(profile_id)}]}),
                 ])
             p = Capture(settings, cache, args.replay)

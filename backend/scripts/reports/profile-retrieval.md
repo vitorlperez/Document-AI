@@ -1,7 +1,7 @@
 # Profile.pdf: reprodução e validação (2026-09-29)
 
 O corte original estava em `backend/app/knowledge/questions.py:1394`, em
-`excerpt=chunk.text[:500]`. Allstacks começa no caractere 667 do chunk 1.
+`excerpt=chunk.text[:500]`. Northwind começa no caractere 667 do chunk 1.
 O seletor de conteúdo também limitava cada documento a dois chunks. No seletor
 de resumo, vizinhos eram descartados quando compartilhavam mais de 12 palavras,
 mesmo quando traziam empresas distintas. Os cinco chunks reais têm 1999, 1713,
@@ -9,7 +9,7 @@ mesmo quando traziam empresas distintas. Os cinco chunks reais têm 1999, 1713,
 
 A medição confirmou ainda que os scores híbridos de vários trechos relevantes
 ficam abaixo de `MIN_EVIDENCE_SCORE=0.45`. Para a pergunta sobre duração na
-Estoca, o trecho correto teve score 0.388. A seleção explícita de arquivo agora
+Logistra, o trecho correto teve score 0.388. A seleção explícita de arquivo agora
 permite ler seu conteúdo sob o orçamento total; selecionar uma pasta continua
 usando o limiar de relevância. Nas buscas amplas, só os vizinhos imediatos do
 melhor resultado suportado de cada documento entram na expansão, sem recursão.
@@ -39,8 +39,8 @@ se nomes, datas e durações sobreviveram até o contexto de síntese.
 |---|---|---|---|---|---|
 | Empresas e períodos | 0 | 0,1,2,3,4 | 0/3 → 3/3 | 0/1 → 3/5 | 0/8 → 8/8 |
 | Último emprego | 0 | 0,1,2,3,4 | 0/1 → 1/1 | 0/1 → 1/5 | 0/2 → 2/2 |
-| Duração na Estoca | nenhum | 0,1,2,3,4 | 0/1 → 1/1 | 0 → 1/5 | 0/3 → 3/3 |
-| Duração na Cloudiabot | 3 | 0,1,2,3,4 | 1/1 → 1/1 | 1/1 → 1/5 | 3/3 → 3/3 |
+| Duração na Logistra | nenhum | 0,1,2,3,4 | 0/1 → 1/1 | 0 → 1/5 | 0/3 → 3/3 |
+| Duração na Botwave | 3 | 0,1,2,3,4 | 1/1 → 1/1 | 1/1 → 1/5 | 3/3 → 3/3 |
 | Total micro | 3 seleções | 20 seleções | 1/6 (16,7%) → 6/6 (100%) | 1/3 (33,3%) → 6/20 (30%) | 3/16 → 16/16 |
 
 A precisão estrita caiu porque o contexto inclui as páginas contínuas do
@@ -52,15 +52,15 @@ qualidade geral do corpus nem garante precisão de respostas em outros arquivos.
 Relatórios brutos: `profile-retrieval-before.json`, `profile-retrieval-after.json`,
 `profile-retrieval-replay.json` e `profile-retrieval-metadata.json`.
 No replay direto com gpt-5-mini, as quatro respostas citaram Profile.pdf com
-fonte vinculada: quatro empresas/períodos, Allstacks como último emprego,
-Estoca com 2 anos e 5 meses e Cloudiabot com 1 ano e 5 meses, conforme registrado.
+fonte vinculada: quatro empresas/períodos, Northwind como último emprego,
+Logistra com 2 anos e 5 meses e Botwave com 1 ano e 5 meses, conforme registrado.
 O termo `Present` foi tratado como registro do documento, sem atualizar datas
 ou recalcular a duração em relação a hoje.
 
-Também foi executada a pergunta original `Qual a ultima empresa que o Vitor
+Também foi executada a pergunta original `Qual a ultima empresa que o Alex
 trabalhou?` pelo **fluxo único completo** (`AgentService`, classificador real,
 limite de 25 segundos e LLM real), com o arquivo mencionado e histórico vazio.
-O classificador escolheu `ask_content`; a resposta foi **Allstacks**, com
+O classificador escolheu `ask_content`; a resposta foi **Northwind**, com
 `June 2025 - Present (8 months)` e `(fonte 1)`. A citação do Profile.pdf reteve
 seu link e a proveniência dos cinco chunks. Evidência em
 `profile-agent-replay.json`. A transação foi revertida, sem persistir conversa.
@@ -93,7 +93,7 @@ sobre o arquivo correspondente da cópia isolada.
 
 ## Verificação e aplicação
 
-Regressões com LLM mockado verificam texto além de 500 caracteres, Allstacks,
+Regressões com LLM mockado verificam texto além de 500 caracteres, Northwind,
 mescla de vizinhos, remoção de overlap literal, ordem cronológica, orçamento
 por score, expansão limitada, gate de pasta, configuração e prompt com
 enumeração factual citada. A abstenção por falta de fato continua testada no

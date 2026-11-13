@@ -12,8 +12,8 @@ test("screenshot: blank lines keep all four cited experiences in one ordered lis
     assert.equal(blocks.length, 1);
     assert.equal(blocks[0].ordered, true);
     assert.equal(blocks[0].items.length, 4);
-    assert.match(blocks[0].items[2].text, /Estoca/);
-    assert.match(blocks[0].items[3].text, /Allstacks/);
+    assert.match(blocks[0].items[2].text, /Logistra/);
+    assert.match(blocks[0].items[3].text, /Northwind/);
   }
 });
 

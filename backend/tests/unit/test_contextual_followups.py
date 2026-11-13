@@ -11,16 +11,16 @@ from tests.unit.test_profile_retrieval import profile  # noqa: F401
 from tests.unit.test_semantic_questions import chunk, context
 from tests.unit.test_semantic_questions import session as semantic_session  # noqa: F401
 
-FIRST = 'Em quais empresas o Vitor trabalhou e quando?'
+FIRST = 'Em quais empresas o Alex trabalhou e quando?'
 FOLLOWUP = 'Qual foi o último emprego?'
-STANDALONE = 'Qual foi o emprego mais recente do Vitor Perez, incluindo empresa, cargo e período?'
+STANDALONE = 'Qual foi o emprego mais recente do Alex Moreira, incluindo empresa, cargo e período?'
 
 
 def cited_history(document_id):
     return [
         ConversationMessage(role='user', content=FIRST, context={'mentions': []}),
         ConversationMessage(role='assistant', content=('Contexto anterior. ' * 40) +
-            'Allstacks — Software Engineer — June 2025 - Present (8 months).',
+            'Northwind — Software Engineer — June 2025 - Present (8 months).',
             response={'citations': [{'document_id': str(document_id)}]}),
     ]
 
@@ -47,7 +47,7 @@ def test_elliptic_followup_reads_rewritten_query_and_inherited_full_resume(profi
     history = cited_history(document.id)
     provider = Classifies(intent='ask_content', target='previous_answer_files', tool='retrieve_evidence',
         extra={'standalone_query': STANDALONE}, vectors={FOLLOWUP: [0, 1], STANDALONE: [1, 0]},
-        answer='O emprego mais recente do Vitor é Allstacks, Software Engineer, June 2025 - Present [1].')
+        answer='O emprego mais recente do Alex é Northwind, Software Engineer, June 2025 - Present [1].')
     result, _, _ = AgentService(session, provider, AgentLimits()).ask(
         scope=OrganizationScope(org.id), user_id=user.id, question=FOLLOWUP,
         providers=['google_drive'], mentions=[], history=history)
@@ -60,7 +60,7 @@ def test_elliptic_followup_reads_rewritten_query_and_inherited_full_resume(profi
     assert question == STANDALONE
     assert all(item.text in evidence[0].excerpt for item in chunks)
     assert evidence[0].chunk_ids == tuple(item.id for item in chunks)
-    assert 'Allstacks' in result.answer and '(fonte 1)' in result.answer
+    assert 'Northwind' in result.answer and '(fonte 1)' in result.answer
     assert [(e.document_id, e.source_url) for e in result.citations] == [(document.id, document.source_url)]
 
 

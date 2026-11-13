@@ -32,15 +32,15 @@ class MockLLM(OpenAIQuestionProvider):
 
 @pytest.mark.parametrize('stage', ['answer', 'synthesize_answer'])
 @pytest.mark.parametrize('question,intent', [
-    ('Quais são as experiências profissionais do Vitor?', 'ask_content'),
-    ('Quando Vitor trabalhou na Wasion?', 'ask_content'),
-    ('Quem trabalhou na Estoca?', 'ask_content'),
-    ('Explique em detalhes as experiências do Vitor.', 'ask_content'),
+    ('Quais são as experiências profissionais do Alex?', 'ask_content'),
+    ('Quando Alex trabalhou na Voltaris?', 'ask_content'),
+    ('Quem trabalhou na Logistra?', 'ask_content'),
+    ('Explique em detalhes as experiências do Alex.', 'ask_content'),
     ('Resuma cada documento separadamente.', 'summarize_files'),
 ])
 def test_prompts_require_sequential_numbering_without_new_detail_restrictions(stage, question, intent):
-    provider = MockLLM('Wasion — Engineer — 2021 [1].', [1])
-    sources = [evidence('Wasion — Engineer — 2021.')]
+    provider = MockLLM('Voltaris — Engineer — 2021 [1].', [1])
+    sources = [evidence('Voltaris — Engineer — 2021.')]
     if stage == 'answer':
         result = provider.answer(question=question, evidence=sources)
     else:
@@ -111,19 +111,19 @@ def test_explicit_per_document_synthesis_preserves_separate_citations():
 
 def test_real_profile_through_mocked_llm_is_complete_consolidated_and_linked(profile):  # noqa: F811
     session, org, user, folder, chunks = profile
-    answer = ('- Wasion International — jan/2021–ago/2021 [1].\n'
-              '- Cloudiabot — set/2021–jan/2023 [1].\n'
-              '- Estoca — fev/2023–jun/2025 [1].\n'
-              '- Allstacks — jun/2025–Present [1].')
+    answer = ('- Voltaris International — jan/2021–ago/2021 [1].\n'
+              '- Botwave — set/2021–jan/2023 [1].\n'
+              '- Logistra — fev/2023–jun/2025 [1].\n'
+              '- Northwind — jun/2025–Present [1].')
     provider = MockLLM(answer, [1])
     provider.embed = lambda *, texts: [[1, 0] for _ in texts]
     result = QuestionService(session, provider).ask(scope=OrganizationScope(org.id), user_id=user.id,
         workspace_folder_id=folder.id, document_ids={chunks[0].document_id},
-        question='Em quais empresas o Vitor trabalhou e quando?', answer_mode='content')
+        question='Em quais empresas o Alex trabalhou e quando?', answer_mode='content')
     assert all(item.text in provider.body['input'] for item in chunks)
     assert len(result.answer) < 400 and '::: file' not in result.answer
     assert result.citations[0].source_url
-    assert all(name in result.answer for name in ('Wasion', 'Cloudiabot', 'Estoca', 'Allstacks'))
+    assert all(name in result.answer for name in ('Voltaris', 'Botwave', 'Logistra', 'Northwind'))
 
 
 def test_timeout_keeps_links_without_dumping_full_documents(profile):  # noqa: F811

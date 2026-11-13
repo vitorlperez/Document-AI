@@ -3,7 +3,7 @@
   "cases": [
     {
       "id": "companies",
-      "question": "Em quais empresas o Vitor trabalhou e quando?",
+      "question": "Em quais empresas o Alex trabalhou e quando?",
       "expected": [
         1,
         2,
@@ -29,7 +29,7 @@
     },
     {
       "id": "latest",
-      "question": "Qual foi o último emprego do Vitor?",
+      "question": "Qual foi o último emprego do Alex?",
       "expected": [
         1
       ],
@@ -52,8 +52,8 @@
       "retrieval_status": "sufficient_evidence"
     },
     {
-      "id": "duration-estoca",
-      "question": "Quanto tempo o Vitor trabalhou na Estoca?",
+      "id": "duration-logistra",
+      "question": "Quanto tempo o Alex trabalhou na Logistra?",
       "expected": [
         2
       ],
@@ -76,8 +76,8 @@
       "retrieval_status": "sufficient_evidence"
     },
     {
-      "id": "duration-cloudiabot",
-      "question": "Quanto tempo o Vitor trabalhou na Cloudiabot?",
+      "id": "duration-botwave",
+      "question": "Quanto tempo o Alex trabalhou na Botwave?",
       "expected": [
         3
       ],
