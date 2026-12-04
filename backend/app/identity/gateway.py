@@ -21,6 +21,9 @@ class AuthGateway(Protocol):
     """What the routes call through ``request.app.state.auth_gateway``."""
 
     provider: str
+    # Optional capability (not part of the structural contract): a gateway that sets ``supports_device_tokens = True``
+    # (the local one) gets the browser's device cookie as ``authenticate_password(..., device_token=...)`` and may
+    # return ``VerifiedIdentity.device_token`` for the route to set. Gateways that omit it never see either.
 
     def authorization_url(self, *, state: str, screen_hint: str | None = None, max_age: int | None = None) -> str: ...
 

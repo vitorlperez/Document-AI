@@ -109,3 +109,14 @@ def test_login_sets_a_device_cookie_that_survives_an_account_wide_delay(local_ap
     client.cookies.set("document_intelligence_device", device)
     assert client.post("/auth/password", json={"email": "owner@example.com", "password": "a long enough passphrase"}).json()["status"] == "authenticated"
     assert client.get("/me").status_code == 200
+
+
+def test_logout_clears_the_device_cookie(local_api):
+    client, _ = local_api
+    client.app.state.auth_gateway.create_account(email="owner@example.com", password="a long enough passphrase", verified=True)
+    client.post("/auth/password", json={"email": "owner@example.com", "password": "a long enough passphrase"})
+    assert client.cookies.get("document_intelligence_device")
+    response = client.post("/auth/logout")
+    cleared = [h for h in response.headers.get_list("set-cookie") if h.startswith("document_intelligence_device=")]
+    assert cleared and "Max-Age=0" in cleared[0] and "HttpOnly" in cleared[0] and "SameSite=lax" in cleared[0]
+    assert client.cookies.get("document_intelligence_device") is None

@@ -433,6 +433,8 @@ def logout(request: Request, session: Session = Depends(database_session)) -> Re
             pass
     response = JSONResponse({"redirect_url": redirect_url})
     response.delete_cookie(settings.auth_session_cookie_name)
+    # Same attributes it was set with; harmless for providers that never issue one.
+    response.delete_cookie(DEVICE_COOKIE, httponly=True, secure=settings.environment != "development", samesite="lax")
     response.set_cookie(
         "document_intelligence_force_reauthentication",
         "1",

@@ -452,7 +452,10 @@ class LocalAuthGateway:
                     session.commit()
                 raise AuthenticationRejected(GENERIC_REJECTION)
             session.execute(delete(LocalLoginFailure).where(LocalLoginFailure.user_id == user.id, LocalLoginFailure.client_hash == client))
-            credential.global_failures, credential.global_window_started_at, credential.global_locked_until = 0, None, None
+            if device_id is None:
+                # Only a success that was itself subject to the account layer clears it; a known device (exempt from
+                # it) must not hand an address-rotating attacker a fresh budget on every owner login.
+                credential.global_failures, credential.global_window_started_at, credential.global_locked_until = 0, None, None
             if credential.email_verified_at is None:
                 return self._send_verification(session, user)
             identity = self._ensure_identity(session, user)

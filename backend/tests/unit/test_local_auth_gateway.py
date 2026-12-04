@@ -479,3 +479,22 @@ def test_verification_issues_a_device_cookie(env):
     code = re.search(r"é (\d{6})", email.messages[-1]["text"]).group(1)
     identity = gateway.verify_email(token=pending.token, code=code, ip_address=None, user_agent=None)
     assert identity.device_token
+
+
+def test_success_from_a_known_device_does_not_reset_the_account_layer_but_a_stranger_success_does(env):
+    gateway, factory, _ = env
+    mint(gateway)
+    device = known_device(gateway)
+    lock_account_globally(gateway, requests=25)
+    with factory() as session:
+        before = session.scalars(select(LocalCredential)).one().global_failures
+    assert before >= 20
+    gateway.authenticate_password(email="owner@example.test", password=PASSWORD, ip_address="192.0.2.90", user_agent=None, device_token=device)
+    with factory() as session:
+        assert session.scalars(select(LocalCredential)).one().global_failures == before  # owner login did not refill the attacker's budget
+        credential = session.scalars(select(LocalCredential)).one()
+        credential.global_locked_until = None
+        session.commit()
+    gateway.authenticate_password(email="owner@example.test", password=PASSWORD, ip_address="192.0.2.91", user_agent=None)  # no device
+    with factory() as session:
+        assert session.scalars(select(LocalCredential)).one().global_failures == 0
