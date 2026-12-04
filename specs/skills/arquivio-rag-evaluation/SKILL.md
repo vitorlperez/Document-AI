@@ -9,7 +9,7 @@ Este pacote é fonte versionável de um playbook do projeto; sua presença aqui 
 
 ## Escopo e fontes
 
-Use em mudanças de comportamento da IA, comparação de modelos ou regressões de qualidade. Não introduza um framework de avaliação sem necessidade medida. Leia `docs/agent-flow.md`, o dossiê da feature e os módulos afetados localizados por Graphify.
+Use em mudanças de comportamento da IA, comparação de modelos ou regressões de qualidade. Não introduza um framework de avaliação sem necessidade medida. Leia `docs/agent-flow.md`, o dossiê da feature e os módulos afetados localizados com `rg`/`git grep`.
 
 Reaproveite `backend/tests/fixtures/semantic_evaluation.json`, `backend/tests/fixtures/injection_cases.json` e testes em `backend/tests/unit/test_semantic_questions.py`, `test_agent_flow.py`, `test_document_agent.py` e `test_injection_eval.py`. Os caminhos são relativos à raiz do repositório.
 

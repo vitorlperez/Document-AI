@@ -2,15 +2,6 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "/Users/vitorperez/Documents/Document-AI/.tools/graphify/bin/graphify hook-check"
-          }
-        ]
-      },
-      {
         "hooks": [
           {
             "type": "command",
