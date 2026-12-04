@@ -1050,14 +1050,7 @@ class QuestionService:
                 read_selected_documents=bool(mentions) and all(kind == "file" for kind, _ in mentions),
             )
         else:
-            UsageService(self.session).check_and_record(
-                scope=scope, metric="questions", increment=1
-            )
-            result = self._complete(
-                _insufficient_evidence(RETRIEVAL_STATUS_NO_INDEXED_CONTENT),
-                started_at=time.perf_counter(),
-                indexed_chunk_count=0,
-            )
+            result = self._no_indexed_content(scope)
         return replace(
             result,
             coverage=selection.coverage,
@@ -1109,9 +1102,7 @@ class QuestionService:
             raise ValueError("provider is required only for provider scope")
         if provider is not None and not re.fullmatch(r"[a-z][a-z0-9_]{0,39}", provider):
             raise ValueError("provider is invalid")
-        normalized_question = " ".join(question.split())
-        if not normalized_question or len(normalized_question) > 1000:
-            raise ValueError("question must contain between 1 and 1000 characters")
+        normalized_question = _normalized_question(question)
         try:
             contexts = LibraryService(self.session).question_contexts(
                 scope=scope, user_id=user_id, include_partial=True)
@@ -1129,14 +1120,7 @@ class QuestionService:
         # Keep explicit no-embedding status when a synchronized scope has content.
         folders = [item for item in selected if folder_is_queryable(item, self.session)]
         if not folders:
-            UsageService(self.session).check_and_record(
-                scope=scope, metric="questions", increment=1
-            )
-            result = self._complete(
-                _insufficient_evidence(RETRIEVAL_STATUS_NO_INDEXED_CONTENT),
-                started_at=time.perf_counter(),
-                indexed_chunk_count=0,
-            )
+            result = self._no_indexed_content(scope)
         else:
             result = self.ask(
                 scope=scope,
@@ -1178,9 +1162,7 @@ class QuestionService:
         if answer_mode not in {None, "summary", "relevance", "evidence", "content"}:
             raise ValueError("unknown answer mode")
         started_at = time.perf_counter()
-        normalized_question = " ".join(question.split())
-        if not normalized_question or len(normalized_question) > 1000:
-            raise ValueError("question must contain between 1 and 1000 characters")
+        normalized_question = _normalized_question(question)
         # What retrieval searches for, when it differs from what the answer model is asked
         # (a follow-up joined with the conversation); the answer always gets the question.
         retrieval_text = " ".join((retrieval_question or "").split()) or normalized_question
@@ -1238,27 +1220,26 @@ class QuestionService:
             ).all()
         }
         if len(source_metadata) != len(folder_ids):
-            from app.integrations.google_drive import GoogleAccessDenied
-
             raise GoogleAccessDenied("question source access denied")
         source_providers = {
             folder_id: metadata[1] for folder_id, metadata in source_metadata.items()
         }
         UsageService(self.session).check_and_record(scope=scope, metric="questions", increment=1)
+        base_filters = [
+            Document.organization_id == scope.organization_id,
+            ids_clause(self.session, Document.workspace_folder_id, folder_ids),
+            readable_document_clause(self.session, access),
+            Document.index_status == "indexed",
+            *([ids_clause(self.session, Document.id, document_ids)] if document_ids is not None else []),
+            DocumentChunk.organization_id == scope.organization_id,
+            ids_clause(self.session, DocumentChunk.workspace_folder_id, folder_ids),
+            DocumentChunk.workspace_folder_id == Document.workspace_folder_id,
+        ]
         indexed_chunk_count = int(
             self.session.scalar(
                 select(func.count(DocumentChunk.id))
                 .join(Document, Document.id == DocumentChunk.document_id)
-                .where(
-                    Document.organization_id == scope.organization_id,
-                    ids_clause(self.session, Document.workspace_folder_id, folder_ids),
-                    readable_document_clause(self.session, access),
-                    Document.index_status == "indexed",
-                    *([ids_clause(self.session, Document.id, document_ids)] if document_ids is not None else []),
-                    DocumentChunk.organization_id == scope.organization_id,
-                    ids_clause(self.session, DocumentChunk.workspace_folder_id, folder_ids),
-                    DocumentChunk.workspace_folder_id == Document.workspace_folder_id,
-                )
+                .where(*base_filters)
             )
             or 0
         )
@@ -1270,14 +1251,7 @@ class QuestionService:
                 indexed_chunk_count=0,
             )
         scoped_filters = [
-            Document.organization_id == scope.organization_id,
-            ids_clause(self.session, Document.workspace_folder_id, folder_ids),
-            readable_document_clause(self.session, access),
-            Document.index_status == "indexed",
-            *([ids_clause(self.session, Document.id, document_ids)] if document_ids is not None else []),
-            DocumentChunk.organization_id == scope.organization_id,
-            ids_clause(self.session, DocumentChunk.workspace_folder_id, folder_ids),
-            DocumentChunk.workspace_folder_id == Document.workspace_folder_id,
+            *base_filters,
             DocumentChunk.embedding.is_not(None),
             DocumentChunk.embedding_model == EMBEDDING_MODEL,
         ]
@@ -1571,9 +1545,6 @@ class QuestionService:
                 str(item[1].id),
             ),
         )
-        explicitly_selected = (
-            document_ids is not None if read_selected_documents is None else read_selected_documents
-        )
         supported = [
             _evidence(document, chunk, score, source_providers.get(document.workspace_folder_id))
             for document, chunk, score, lexical_score in ranked_candidates
@@ -1749,6 +1720,16 @@ class QuestionService:
             filters=[*scoped_filters, ids_clause(self.session, DocumentChunk.id, [chunk.id for _d, chunk in missing])],
             question_embedding=question_embedding, rows=missing,
         ))
+
+    def _no_indexed_content(self, scope: OrganizationScope) -> QuestionResult:
+        UsageService(self.session).check_and_record(
+            scope=scope, metric="questions", increment=1
+        )
+        return self._complete(
+            _insufficient_evidence(RETRIEVAL_STATUS_NO_INDEXED_CONTENT),
+            started_at=time.perf_counter(),
+            indexed_chunk_count=0,
+        )
 
     def _complete(
         self,
@@ -2287,6 +2268,13 @@ def _score_bucket(score: float | None) -> str:
     if score < 0.6:
         return "0_4_to_0_59"
     return "0_6_or_higher"
+
+
+def _normalized_question(question: str) -> str:
+    normalized = " ".join(question.split())
+    if not normalized or len(normalized) > 1000:
+        raise ValueError("question must contain between 1 and 1000 characters")
+    return normalized
 
 
 def _insufficient_evidence(retrieval_status: str) -> QuestionResult:
