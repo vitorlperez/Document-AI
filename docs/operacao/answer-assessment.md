@@ -2,7 +2,7 @@
 
 A avaliação externa está **desabilitada por padrão**. TYPESAFE_API_KEY existente, AGENT_INTENT_ENGINE ou deploy não autorizam enviar trechos ao avaliador. Defaults: AGENT_ASSESSMENT_MODE=off e AGENT_ASSESSMENT_EXTERNAL_ENABLED=false. A etapa após cite permanece: registra verificações locais (resposta presente, presença de fontes/trechos), sem alegar que essas verificações comprovam sustentação semântica. Feedback 👍/👎 e exportação de calibração funcionam sem TypeSafe.
 
-## Variáveis de deploy (Railway, Render, Docker)
+## Variáveis de deploy (Railway, Docker)
 
 Primeiro rollout seguro: mantenha as duas variáveis no padrão, ou configure explicitamente:
 

@@ -21,7 +21,7 @@ Escolha `tessdata_best` vs `tessdata_fast`: na avaliação PT-BR o `best` mantev
 
 ## Dimensionamento (medido na F0.3, amostral)
 - ~8,1 s/página em 1 CPU (quente), pico de RSS ≈ 1,8 GB; o limite do compose é 6 GB. **Medir no host alvo** antes de produção.
-- Railway: serviço `docling` **sem domínio público**, rede privada; `worker` segue `--concurrency=1`. Render free não hospeda o sidecar. Oracle ARM: exige imagem ARM64.
+- Railway: serviço `docling` **sem domínio público**, rede privada; `worker` segue `--concurrency=1`.
 
 ## Regras de produto
 - Só páginas sem texto (< 25 caracteres) são enviadas; PDF é reconhecido se ≥ 30 % das páginas estão vazias.

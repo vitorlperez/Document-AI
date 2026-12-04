@@ -64,7 +64,7 @@ docker compose stop
 
 Resume with `docker compose start`. The local database is stored in the named `postgres_data` volume. `docker compose down` removes containers but keeps that volume; use `docker compose down --volumes` only when you intentionally want to reset local data.
 
-The repository is currently streamlined for local Docker development. Production and remote-worker deployment profiles are not part of the local stack.
+The repository is currently streamlined for local Docker development. Production deployment targets Railway only; see `docs/deployment/railway-production.md`.
 
 ## Configuration
 
