@@ -41,4 +41,9 @@ def test_api_boots_in_production_with_workos_keys():
 
 
 def test_local_auth_skips_the_workos_check():
-    assert create_app(settings(auth_provider="local")) is not None
+    assert create_app(settings(auth_provider="local", secret_key="x" * 32)) is not None
+
+
+def test_local_auth_without_a_secret_key_fails_the_api_boot():
+    with pytest.raises(RuntimeError, match="SECRET_KEY"):
+        create_app(settings(auth_provider="local"))

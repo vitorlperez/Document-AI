@@ -4,6 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.core.config import Settings
+from app.identity.gateway import build_auth_gateway
 
 DB = "postgresql+psycopg://test:test@localhost/test"
 PROXY = {"auth_proxy_secret": "test-only-proxy-secret-at-least-32-chars", "auth_trusted_proxy_cidrs": "10.0.0.0/8"}
@@ -71,25 +72,33 @@ def test_cloud_needs_neither_local_auth_nor_bootstrap_email():
     assert s.auth_provider == "workos" and s.bootstrap_admin_email is None
 
 
-# -- SECRET_KEY (peppers the local e-mail tokens): required only where the local provider runs ------------------
+# -- SECRET_KEY (peppers the local e-mail tokens): required only where the API builds the local gateway ----------
 LOCAL = {"deployment_mode": "self_host", "billing_provider": "none", "auth_provider": "local", "bootstrap_admin_email": "a@example.com"}
 GOOD_KEY = "test-secret-key-0123456789abcdef0123456789"
 
 
-def test_self_host_local_requires_a_secret_key():
-    with pytest.raises(ValidationError, match="SECRET_KEY"):
-        make(**LOCAL)
+def test_settings_load_without_a_secret_key_even_in_self_host_local():
+    """Worker, Beat and MCP load Settings in the self-host stack and never need the pepper."""
+    assert make(**LOCAL).secret_key is None
 
 
-@pytest.mark.parametrize("value", ["", "   ", "short", "x" * 31])
-def test_self_host_local_rejects_a_short_secret_key(value):
-    with pytest.raises(ValidationError, match="SECRET_KEY"):
-        make(**LOCAL, secret_key=value)
+@pytest.mark.parametrize("settings_kwargs", [LOCAL, {"auth_provider": "local"}], ids=["self_host", "cloud-local"])
+@pytest.mark.parametrize("value", [None, "", "   ", "short", "x" * 31])
+def test_api_gateway_local_requires_a_32_byte_secret_key(settings_kwargs, value):
+    extra = {} if value is None else {"secret_key": value}
+    with pytest.raises(RuntimeError, match="SECRET_KEY"):
+        build_auth_gateway(make(**settings_kwargs, **extra), session_factory=object())
 
 
-def test_self_host_local_accepts_a_32_byte_secret_key_and_hides_it():
-    s = make(**LOCAL, secret_key=GOOD_KEY)
-    assert s.secret_key.get_secret_value() == GOOD_KEY and GOOD_KEY not in repr(s)
+@pytest.mark.parametrize("settings_kwargs", [LOCAL, {"auth_provider": "local"}], ids=["self_host", "cloud-local"])
+def test_api_gateway_local_accepts_a_32_byte_secret_key_and_hides_it(settings_kwargs):
+    settings = make(**settings_kwargs, secret_key=GOOD_KEY)
+    assert build_auth_gateway(settings, session_factory=object()).provider == "local"
+    assert GOOD_KEY not in repr(settings)
+
+
+def test_api_gateway_workos_does_not_need_a_secret_key():
+    assert build_auth_gateway(make()).provider == "workos"
 
 
 def test_secret_key_comes_from_the_environment(monkeypatch):

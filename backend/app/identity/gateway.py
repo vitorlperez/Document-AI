@@ -62,10 +62,16 @@ def build_auth_gateway(settings: Settings, *, session_factory=None, email_delive
     if settings.auth_provider == "local":
         if session_factory is None:
             raise RuntimeError("AUTH_PROVIDER=local requires a database session factory")
-        from app.identity.local_gateway import LocalAuthGateway
+        from app.identity.local_gateway import MIN_SECRET_KEY_BYTES, LocalAuthGateway
 
+        # Only the API builds this gateway, so only the API needs the pepper (Worker/Beat/MCP load Settings without it).
+        secret_key = settings.secret_key.get_secret_value().strip() if settings.secret_key else ""
+        if len(secret_key.encode("utf-8")) < MIN_SECRET_KEY_BYTES:
+            raise RuntimeError(
+                f"AUTH_PROVIDER=local requires SECRET_KEY with at least {MIN_SECRET_KEY_BYTES} bytes "
+                "(it peppers the e-mail token and device-cookie hashes), e.g. `openssl rand -base64 48`")
         return LocalAuthGateway(
             session_factory=session_factory, email_delivery=email_delivery, app_url=settings.public_app_url or "",
-            secret_key=settings.secret_key.get_secret_value().strip() if settings.secret_key else None,
+            secret_key=secret_key,
         )
     raise ValueError(f"unknown AUTH_PROVIDER: {settings.auth_provider!r}")

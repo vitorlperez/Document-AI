@@ -140,8 +140,9 @@ smtp_use_tls: bool = True                                  # login sem TLS é re
 # o remetente de todos os adaptadores é invitation_from_email (não há smtp_from)
 enterprise_license: SecretStr | None = None
 bootstrap_admin_email: str | None = None                   # obrigatório em self_host: único e-mail que vira o 1º admin
-secret_key: SecretStr | None = None                        # SECRET_KEY: pepper (HKDF) dos tokens do auth local; ≥32 bytes, só em self_host+local
-# validadores de Settings: self_host exige billing_provider "none", auth_provider "local", BOOTSTRAP_ADMIN_EMAIL e SECRET_KEY (≥32 bytes; cloud/Worker/Beat/MCP sobem sem ela);
+secret_key: SecretStr | None = None                        # SECRET_KEY: pepper (HKDF) dos tokens do auth local; ≥32 bytes, exigida por build_auth_gateway (API) com auth_provider=local
+# validadores de Settings: self_host exige billing_provider "none", auth_provider "local", BOOTSTRAP_ADMIN_EMAIL;
+# SECRET_KEY NÃO é validada em Settings (como as chaves WorkOS): só a API a usa, e build_auth_gateway (create_app) exige ≥32 bytes com auth_provider=local em qualquer deployment_mode; Worker/Beat/MCP carregam Settings sem ela;
 #   smtp exige host e remetente; login SMTP sem TLS é recusado (exceto 465); email_provider=log é recusado com environment=production, em qualquer deployment_mode
 #   produção. As chaves WorkOS NÃO são validadas em Settings (derrubaria Worker/MCP/scripts): a checagem fica em
 #   build_auth_gateway, no boot da API.
