@@ -15,7 +15,11 @@ from app.organizations.models import (
     Organization,
     PlatformStaff,
 )
-from app.organizations.service import OrganizationService
+from app.organizations.service import (
+    OrganizationService,
+    SelfHostGateClosed,
+    require_self_host_gate,
+)
 from tests.api.test_self_host_bootstrap import ADMIN, SELF_HOST, _client, _signup
 
 GUEST = "guest@example.com"
@@ -133,3 +137,90 @@ def test_cloud_mode_is_unchanged_for_org_creation_and_revocation(cloud):
     _signup(other, email, "other@example.com")
     assert client.post(f"/organizations/{ids[0]}/members/invitations/{ids[1]}/revoke").status_code == 204
     assert other.get("/me").status_code == 200
+
+
+# -- require_self_host_gate: an accepted invitation alone is not a standing grant ---------------------------------
+def _gate_subject(factory, *, accepted=False, revoked=False, expired=False, member=None):
+    """Guest user with one invitation in the given state; ``member`` = None | 'active' | 'removed'."""
+    now = datetime.now(UTC)
+    with factory.begin() as session:
+        owner = session.scalar(select(PlatformStaff.user_id))
+        organization, _, _ = OrganizationService(session).create_organization(name="Acme", owner_email=ADMIN, owner_user_id=owner)
+        guest = User(email=GUEST)
+        session.add(guest)
+        session.flush()
+        session.add(MembershipInvitation(
+            organization_id=organization.id, email=GUEST, role=MembershipRole.MEMBER, token_hash="g" * 64, invited_by_user_id=owner,
+            expires_at=now - timedelta(days=1) if expired else now + timedelta(days=1),
+            accepted_at=now if accepted else None, revoked_at=now if revoked else None))
+        if member:
+            session.add(Membership(organization_id=organization.id, user_id=guest.id, role=MembershipRole.MEMBER, is_active=member == "active"))
+        session.flush()
+        return guest.id
+
+
+def _gate(client, factory, user_id):
+    with factory() as session:
+        require_self_host_gate(session, session.get(User, user_id), client.app.state.settings)
+
+
+def test_gate_refuses_a_removed_member_whose_invitation_was_accepted(self_host):
+    client, factory, email = self_host
+    _signup(client, email, ADMIN)
+    guest_id = _gate_subject(factory, accepted=True, member="removed")
+    with pytest.raises(SelfHostGateClosed):
+        _gate(client, factory, guest_id)
+    # and the service path agrees: no organization for a removed member
+    with factory.begin() as session, pytest.raises(PermissionError):
+        OrganizationService(session).create_organization(name="X", owner_email=GUEST, owner_user_id=guest_id, account_type="personal", settings=client.app.state.settings)
+
+
+def test_gate_refuses_an_accepted_invitation_with_no_membership_left(self_host):
+    client, factory, email = self_host
+    _signup(client, email, ADMIN)
+    with pytest.raises(SelfHostGateClosed):
+        _gate(client, factory, _gate_subject(factory, accepted=True))
+
+
+@pytest.mark.parametrize("state", [{"revoked": True}, {"expired": True}])
+def test_gate_refuses_a_revoked_or_expired_invitation(self_host, state):
+    client, factory, email = self_host
+    _signup(client, email, ADMIN)
+    with pytest.raises(SelfHostGateClosed):
+        _gate(client, factory, _gate_subject(factory, **state))
+
+
+def test_gate_passes_with_an_active_membership(self_host):
+    client, factory, email = self_host
+    _signup(client, email, ADMIN)
+    _gate(client, factory, _gate_subject(factory, accepted=True, member="active"))
+
+
+def test_gate_passes_with_a_current_pending_invitation(self_host):
+    client, factory, email = self_host
+    _signup(client, email, ADMIN)
+    _gate(client, factory, _gate_subject(factory))
+
+
+def test_gate_passes_an_active_platform_admin_without_invitation_or_membership(self_host):
+    client, factory, email = self_host
+    _signup(client, email, ADMIN)
+    with factory() as session:
+        admin = session.scalar(select(PlatformStaff.user_id))
+    with factory.begin() as session:
+        for membership in session.scalars(select(Membership).where(Membership.user_id == admin)):
+            membership.is_active = False
+    _gate(client, factory, admin)
+
+
+def test_current_pending_invitation_lets_a_member_be_added_but_not_found_an_organization(self_host):
+    client, factory, email = self_host
+    _signup(client, email, ADMIN)
+    guest_id = _gate_subject(factory)
+    settings = client.app.state.settings
+    with factory.begin() as session:
+        organization_id = session.scalar(select(Organization.id))
+        with pytest.raises(PermissionError):
+            OrganizationService(session).create_organization(name="X", owner_email=GUEST, owner_user_id=guest_id, account_type="personal", settings=settings)
+    with factory.begin() as session:
+        OrganizationService(session).add_membership(scope=OrganizationScope(organization_id), user_id=guest_id, role=MembershipRole.MEMBER, settings=settings)

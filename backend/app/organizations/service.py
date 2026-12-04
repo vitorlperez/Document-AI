@@ -40,19 +40,29 @@ class SelfHostGateClosed(PermissionError):
     """Self-host (ADR-0024) is invitation-only: no Organization/Membership outside an accepted invitation or staff."""
 
 
-def require_self_host_gate(session: Session, user: User, settings: Settings) -> None:
+def require_self_host_gate(session: Session, user: User, settings: Settings, *, allow_pending_invitation: bool = True) -> None:
     """Service-level gate shared by every path that creates an Organization/Membership outside ``accept_invitation``.
-    Cloud: no-op. Self-host: only an active platform admin or an account with an accepted invitation for its
-    canonical e-mail may pass."""
+    Cloud: no-op. Self-host: only an active platform admin, an account with an active membership, or an account
+    with a current pending invitation (not accepted, revoked or expired) for its canonical e-mail may pass. An
+    accepted invitation alone is not a standing grant: a removed member cannot create an organization.
+    ``allow_pending_invitation=False`` (founding a new organization) ignores the pending invitation: it grants
+    joining that organization, not creating another one."""
     if settings.deployment_mode != "self_host":
         return
     is_admin = session.scalar(select(PlatformStaff.id).where(
         PlatformStaff.user_id == user.id, PlatformStaff.is_active.is_(True), PlatformStaff.role == "admin").limit(1))
     if is_admin is not None:
         return
-    accepted = session.scalar(select(MembershipInvitation.id).where(
-        MembershipInvitation.email == _canonical_email(user.email), MembershipInvitation.accepted_at.is_not(None)).limit(1))
-    if accepted is None:
+    is_member = session.scalar(select(Membership.id).where(
+        Membership.user_id == user.id, Membership.is_active.is_(True)).limit(1))
+    if is_member is not None:
+        return
+    if not allow_pending_invitation:
+        raise SelfHostGateClosed("self-host instance is invitation-only")
+    pending = session.scalar(select(MembershipInvitation.id).where(
+        MembershipInvitation.email == _canonical_email(user.email), MembershipInvitation.accepted_at.is_(None),
+        MembershipInvitation.revoked_at.is_(None), MembershipInvitation.expires_at > datetime.now(UTC)).limit(1))
+    if pending is None:
         raise SelfHostGateClosed("self-host instance is invitation-only")
 
 
@@ -81,7 +91,7 @@ class OrganizationService:
             user = User(email=owner_email)
             self.session.add(user)
             self.session.flush()
-        require_self_host_gate(self.session, user, settings or get_settings())
+        require_self_host_gate(self.session, user, settings or get_settings(), allow_pending_invitation=False)
 
         if account_type is not None:
             entitlement_guards.require_org_creation_quota(self.session, user.id, account_type)
