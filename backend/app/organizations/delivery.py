@@ -1,5 +1,6 @@
 """Outbound invitation delivery boundary."""
 
+import ipaddress
 import logging
 import smtplib
 import ssl
@@ -164,6 +165,17 @@ def _is_production(settings) -> bool:
     return str(getattr(settings, "environment", "")).strip().lower() == "production"
 
 
+def _is_local_host(host: str | None) -> bool:
+    name = (host or "").strip().strip("[]").lower()
+    if name == "localhost":
+        return True
+    try:
+        address = ipaddress.ip_address(name)
+    except ValueError:
+        return False
+    return address.is_loopback or address.is_private
+
+
 def warn_insecure_email_config(settings) -> None:
     """Boot-time warnings for e-mail settings that are legal but unsafe. Never raises."""
     try:
@@ -171,6 +183,11 @@ def warn_insecure_email_config(settings) -> None:
             logger.error(
                 "EMAIL_PROVIDER=log in production: no e-mail is delivered (users never receive "
                 "verification/reset/invitation messages). Use EMAIL_PROVIDER=smtp or resend.")
+        if (settings.email_provider == "smtp" and not settings.smtp_use_tls and settings.smtp_port != SMTPS_PORT
+                and not _is_local_host(settings.smtp_host)):
+            logger.warning(
+                "SMTP_USE_TLS=false with a non-local SMTP_HOST: e-mail (verification/reset codes, "
+                "credentials) travels in clear text. Enable SMTP_USE_TLS or use a loopback/private host.")
     except Exception:  # a warning must never take a Worker/Beat/MCP process down
         logger.debug("e-mail configuration check failed", exc_info=True)
 

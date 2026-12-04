@@ -250,3 +250,35 @@ def test_resend_default_in_cloud_production_does_not_warn(caplog):
                                            auth_trusted_proxy_cidrs="10.0.0.0/8"))
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
 
+
+
+# --- B2: SMTP without TLS to a non-private host ---
+
+def smtp_settings(**values):
+    return make_settings(email_provider="smtp", invitation_from_email="f@x.com", **values)
+
+
+@pytest.mark.parametrize("host", ["smtp.example.com", "8.8.8.8", "mail.internal.corp"])
+def test_smtp_without_tls_to_public_host_warns(caplog, host):
+    with caplog.at_level(logging.WARNING):
+        build_email_delivery(smtp_settings(smtp_host=host, smtp_use_tls=False))
+    assert any("SMTP_USE_TLS" in r.getMessage() and r.levelno == logging.WARNING for r in caplog.records)
+
+
+@pytest.mark.parametrize("host", ["localhost", "127.0.0.1", "::1", "10.1.2.3", "192.168.0.5", "172.16.4.4"])
+def test_smtp_without_tls_to_loopback_or_private_host_is_quiet(caplog, host):
+    with caplog.at_level(logging.WARNING):
+        build_email_delivery(smtp_settings(smtp_host=host, smtp_use_tls=False))
+    assert not [r for r in caplog.records if "SMTP_USE_TLS" in r.getMessage()]
+
+
+def test_smtp_with_tls_to_public_host_is_quiet(caplog):
+    with caplog.at_level(logging.WARNING):
+        build_email_delivery(smtp_settings(smtp_host="smtp.example.com", smtp_use_tls=True))
+    assert not [r for r in caplog.records if "SMTP_USE_TLS" in r.getMessage()]
+
+
+def test_smtp_port_465_without_flag_is_implicit_tls_and_quiet(caplog):
+    with caplog.at_level(logging.WARNING):
+        build_email_delivery(smtp_settings(smtp_host="smtp.example.com", smtp_use_tls=False, smtp_port=465))
+    assert not [r for r in caplog.records if "SMTP_USE_TLS" in r.getMessage()]
