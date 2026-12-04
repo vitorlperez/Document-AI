@@ -243,23 +243,6 @@ class IngestionService:
             record_sync(self.session, job, folder, user_id)
         return job
 
-    def indexed_documents(
-        self, *, scope: OrganizationScope, user_id: UUID, workspace_folder_id: UUID
-    ) -> list[Document]:
-        self.require_active_member(scope=scope, user_id=user_id)
-        self.require_folder(scope=scope, workspace_folder_id=workspace_folder_id)
-        return list(
-            self.session.scalars(
-                select(Document)
-                .where(
-                    Document.organization_id == scope.organization_id,
-                    Document.workspace_folder_id == workspace_folder_id,
-                    Document.index_status == "indexed",
-                )
-                .order_by(Document.name, Document.id)
-            )
-        )
-
     def document_counts(
         self, *, scope: OrganizationScope, user_id: UUID, workspace_folder_id: UUID
     ) -> dict[str, int]:

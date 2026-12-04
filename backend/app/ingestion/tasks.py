@@ -565,6 +565,266 @@ def weekly_digest_task() -> dict[str, int]:
         )
 
 
+def _fail(service: IngestionService, session: Session, job_id: UUID, run_token: str, code: str) -> None:
+    """Mark the job failed with ``code`` and commit (the pair every failure path repeats)."""
+    service.fail(job_id=job_id, error_code=code, expected_run_token=run_token)
+    session.commit()
+
+
+def _load_reconcile_inputs(
+    service: IngestionService, session: Session, job: ProcessingJob, run_token: str
+) -> tuple[WorkspaceFolder, DataSource] | None:
+    """Load the folder and its connected source; fail the job and return None when either is gone."""
+    folder = session.scalar(
+        select(WorkspaceFolder).where(
+            WorkspaceFolder.id == job.workspace_folder_id,
+            WorkspaceFolder.organization_id == job.organization_id,
+        )
+    )
+    if folder is None:
+        _fail(service, session, job.id, run_token, "workspace_folder_not_found")
+        return None
+    source = session.scalar(
+        select(DataSource).where(
+            DataSource.id == folder.source_id,
+            DataSource.organization_id == job.organization_id,
+            DataSource.status == "connected",
+        )
+    )
+    if source is None:
+        _fail(service, session, job.id, run_token, "source_not_connected")
+        return None
+    return folder, source
+
+
+def _load_selections(
+    service: IngestionService, session: Session, job: ProcessingJob, run_token: str, folder: WorkspaceFolder
+) -> list[WorkspaceFolderSelection] | None:
+    """Load the folder selections; fail the job and return None when there are none."""
+    selections = list(
+        session.scalars(
+            select(WorkspaceFolderSelection)
+            .where(WorkspaceFolderSelection.workspace_folder_id == folder.id)
+            .order_by(
+                WorkspaceFolderSelection.kind, WorkspaceFolderSelection.external_folder_id
+            )
+        )
+    )
+    if not selections:
+        _fail(service, session, job.id, run_token, "workspace_scope_not_found")
+        return None
+    return selections
+
+
+def _discover_kwargs(
+    session: Session,
+    settings: Settings,
+    job: ProcessingJob,
+    source: DataSource,
+    source_provider: str,
+    selections: list[WorkspaceFolderSelection],
+) -> dict[str, object]:
+    """Build the keyword arguments of ``provider.discover`` (what to force, whether to walk the whole tree)."""
+    known_rows = list(
+        session.scalars(
+            select(Document).where(
+                Document.organization_id == job.organization_id,
+                Document.workspace_folder_id == job.workspace_folder_id,
+            )
+        )
+    )
+    force_file_ids = {
+        document.external_file_id
+        for document in known_rows
+        if (document.index_status == "failed" and getattr(document, "error_code", None) not in TERMINAL_ERROR_CODES)
+        or (document.index_status == "indexed" and document.content_hash == "")
+        or (document.index_status == "ignored"
+            and document.error_code == "unsupported_file_type"
+            and normalize_mime_type(document.name, document.mime_type) in eligible_mime_types(settings))
+    }
+    discover_kwargs = {
+        "encrypted_credentials": source.encrypted_credentials,
+        "selections": selections,
+        "force_file_ids": force_file_ids,
+    }
+    discover_kwargs["known_documents"] = {
+        document.external_file_id: (document.modified_at, document.index_status)
+        for document in known_rows
+    }
+    if source_provider in {"notion", "clickup"}:
+        from app.integrations.clickup import CLICKUP_PROCESSING_VERSION
+        from app.integrations.notion import NOTION_PROCESSING_VERSION
+        expected_version = (NOTION_PROCESSING_VERSION if source_provider == "notion"
+                            else CLICKUP_PROCESSING_VERSION)
+        if any(document.index_status == "indexed" and
+               document.processing_version != expected_version
+               for document in known_rows):
+            # Each space owns its index. Another space may already have
+            # repaired the shared library node while this body is legacy.
+            discover_kwargs["force_full"] = True
+    # A space without data (new, emptied or cleared) must walk its whole
+    # tree: a cursor saved by an earlier empty run would return nothing.
+    has_data = any(document.index_status != "removed" for document in known_rows)
+    manual = getattr(job, "manual_run_id", None)
+    if not has_data:
+        discover_kwargs["force_full"] = True
+    elif manual:
+        from app.library.manual_sync import run_mode
+        # Incremental runs use the provider delta; only "full" rediscovers.
+        if run_mode(session, job) == "full":
+            discover_kwargs["force_full"] = True
+    if not discover_kwargs.get("force_full") and source_provider in ORPHAN_REINGEST_PROVIDERS:
+        # A delta never returns unchanged files: catalog files that no space indexes
+        # (left by a removed space) would stay invisible. Re-read them explicitly.
+        orphan_ids = LibraryService(session).orphan_file_ids(
+            organization_id=job.organization_id, source_id=source.id
+        )
+        discover_kwargs["force_file_ids"] = force_file_ids | set(
+            sorted(orphan_ids)[:MAX_ORPHAN_REINGEST]
+        )
+    return discover_kwargs
+
+
+def _embedding_service(session: Session, settings: Settings) -> EmbeddingService:
+    """Embedding service for the sync. Not ``_semantic_provider``: it builds the provider even without a key."""
+    return EmbeddingService(
+        session,
+        OpenAIQuestionProvider(
+            settings.openai_api_key.get_secret_value() if settings.openai_api_key else None
+        ),
+    )
+
+
+def _index_batch(
+    *,
+    service: IngestionService,
+    session: Session,
+    session_factory: Callable[[], Session],
+    settings: Settings,
+    job: ProcessingJob,
+    run_token: str,
+    source: DataSource,
+    folder: WorkspaceFolder,
+    document_results: list,
+    source_folders: list,
+    outcomes: list[dict],
+    start: int,
+    batch_size: int,
+) -> bool:
+    """Index, embed and project one batch of ``document_results`` in its own durable unit.
+
+    Updates ``outcomes`` in place. Returns False when the job lost its lease (the caller stops).
+    """
+    from app.library.manual_sync import update_progress
+
+    batch = document_results[start:start + batch_size]
+    update_progress(session, job, stage="indexing")
+    session.commit()
+    require_active_sa_scope(session, source, folder, settings)
+    projected_job = service.apply_reconciliation(
+        job_id=job.id, run_token=run_token,
+        documents=DiscoveryResult(documents=batch, full_snapshot=False),
+        manual_folders=source_folders, finalize=False,
+        remove_missing=False, report_progress=False,
+    )
+    if projected_job is None:
+        session.rollback()
+        return False
+    # Do not commit an updated document before its vectors are ready.
+    # Progress is independent of the atomic document/vector write.
+    # PostgreSQL can publish it while the indexing transaction stays
+    # open; SQLite permits only one writer (test portability).
+    if session.get_bind().dialect.name == "postgresql":
+        with session_factory() as progress_session:
+            update_progress(progress_session, job, stage="embedding")
+            progress_session.commit()
+    else:
+        update_progress(session, job, stage="embedding")
+    _embedding_service(session, settings).embed_workspace(
+        scope=OrganizationScope(job.organization_id),
+        workspace_folder_id=job.workspace_folder_id,
+        external_file_ids=[item.external_file_id for item in batch],
+    )
+    completed_ids = {item.external_file_id for item in document_results[:start + batch_size]}
+    for outcome in outcomes:
+        if outcome["external_id"] in completed_ids:
+            outcome["processed"] = True
+    batch_errors = dict(session.execute(select(Document.external_file_id, Document.error_code).where(
+        Document.organization_id == job.organization_id,
+        Document.workspace_folder_id == job.workspace_folder_id,
+        Document.external_file_id.in_([item.external_file_id for item in batch]),
+        Document.index_status == "failed",
+    )).all())
+    batch_skipped = set(session.scalars(select(Document.external_file_id).where(
+        Document.organization_id == job.organization_id,
+        Document.workspace_folder_id == job.workspace_folder_id,
+        Document.external_file_id.in_([item.external_file_id for item in batch]),
+        Document.index_status == "skipped",
+    )))
+    for outcome in outcomes:
+        if outcome["external_id"] in batch_errors:
+            outcome["error_code"] = batch_errors[outcome["external_id"]]
+        elif outcome["external_id"] in batch_skipped:
+            # Empty content is history-only: it advances progress,
+            # never counts as a failure.
+            outcome.update(status="skipped", reason=EMPTY_CONTENT)
+    LibraryService(session).project_successful_sync(
+        organization_id=job.organization_id, source=source,
+        documents=batch, folders=source_folders,
+        workspace_folder_id=job.workspace_folder_id, partial=True,
+    )
+    update_progress(session, job, stage="embedding", outcomes=outcomes,
+                    processed=sum(item["processed"] for item in outcomes),
+                    failed=sum(bool(item["error_code"]) for item in outcomes),
+                    skipped=sum(item.get("status") == "skipped" for item in outcomes),
+                    docs_ready=session.scalar(select(func.count(func.distinct(DocumentChunk.document_id))).join(
+                        Document, Document.id == DocumentChunk.document_id,
+                    ).where(
+                        Document.organization_id == job.organization_id,
+                        Document.workspace_folder_id == job.workspace_folder_id,
+                        Document.index_status == "indexed",
+                        DocumentChunk.embedding.is_not(None),
+                        DocumentChunk.embedding_model == EMBEDDING_MODEL,
+                    )) or 0)
+    projected_job.started_at = datetime.now(UTC)
+    session.commit()
+    return True
+
+
+def _store_cursors(
+    session: Session,
+    source: DataSource,
+    provider: object,
+    discovery: DiscoveryResult | None,
+    selections: list[WorkspaceFolderSelection],
+    completed_job: ProcessingJob,
+) -> None:
+    """Persist provider cursors, refreshed credentials and the sync timestamps; the caller commits."""
+    if discovery and discovery.delta_links is not None:
+        selections_by_id = {item.id: item for item in selections}
+        encrypt_delta_link = getattr(provider, "encrypt_delta_link", None)
+        for selection_id, cursor in discovery.delta_links.items():
+            selection = selections_by_id.get(selection_id)
+            if selection is not None:
+                selection.encrypted_delta_link = (
+                    encrypt_delta_link(cursor)
+                    if cursor and encrypt_delta_link
+                    else None
+                )
+    updated_credentials = getattr(provider, "updated_encrypted_credentials", None)
+    if updated_credentials:
+        source.encrypted_credentials = updated_credentials
+    if getattr(source, "provider", None) == "google_drive_sa" and discovery and discovery.full_snapshot:
+        from app.integrations.google_sa_models import DriveFolderLink
+        selected_roots = {x.external_folder_id for x in selections}
+        for link in session.scalars(select(DriveFolderLink).where(
+            DriveFolderLink.organization_id == source.organization_id,
+            DriveFolderLink.data_source_id == source.id,
+            DriveFolderLink.external_folder_id.in_(selected_roots))):
+            link.last_reconciled_at = completed_job.completed_at
+    source.last_synced_at = completed_job.completed_at
+
+
 @celery_app.task(
     bind=True,
     name="document_intelligence.ingestion.reconcile",
@@ -591,33 +851,10 @@ def reconcile_workspace_folder(self, job_id: str) -> None:  # type: ignore[no-un
             # Do not retain a database transaction or row lock while reading a
             # remote folder. A duplicate delivery will see the fresh lease.
             session.commit()
-            folder = session.scalar(
-                select(WorkspaceFolder).where(
-                    WorkspaceFolder.id == job.workspace_folder_id,
-                    WorkspaceFolder.organization_id == job.organization_id,
-                )
-            )
-            if folder is None:
-                service.fail(
-                    job_id=job.id,
-                    error_code="workspace_folder_not_found",
-                    expected_run_token=run_token,
-                )
-                session.commit()
+            loaded = _load_reconcile_inputs(service, session, job, run_token)
+            if loaded is None:
                 return
-            source = session.scalar(
-                select(DataSource).where(
-                    DataSource.id == folder.source_id,
-                    DataSource.organization_id == job.organization_id,
-                    DataSource.status == "connected",
-                )
-            )
-            if source is None:
-                service.fail(
-                    job_id=job.id, error_code="source_not_connected", expected_run_token=run_token
-                )
-                session.commit()
-                return
+            folder, source = loaded
             source_provider = getattr(source, "provider", "google_drive")
             provider = IntegrationRegistry(settings).get(
                 source_provider,
@@ -627,80 +864,10 @@ def reconcile_workspace_folder(self, job_id: str) -> None:  # type: ignore[no-un
                 session_factory=session_factory,
             )
             provider.eligible_mime_types = eligible_mime_types(settings)
-            selections = list(
-                session.scalars(
-                    select(WorkspaceFolderSelection)
-                    .where(WorkspaceFolderSelection.workspace_folder_id == folder.id)
-                    .order_by(
-                        WorkspaceFolderSelection.kind, WorkspaceFolderSelection.external_folder_id
-                    )
-                )
-            )
-            if not selections:
-                service.fail(
-                    job_id=job.id,
-                    error_code="workspace_scope_not_found",
-                    expected_run_token=run_token,
-                )
-                session.commit()
+            selections = _load_selections(service, session, job, run_token, folder)
+            if selections is None:
                 return
-            known_rows = list(
-                session.scalars(
-                    select(Document).where(
-                        Document.organization_id == job.organization_id,
-                        Document.workspace_folder_id == job.workspace_folder_id,
-                    )
-                )
-            )
-            force_file_ids = {
-                document.external_file_id
-                for document in known_rows
-                if (document.index_status == "failed" and getattr(document, "error_code", None) not in TERMINAL_ERROR_CODES)
-                or (document.index_status == "indexed" and document.content_hash == "")
-                or (document.index_status == "ignored"
-                    and document.error_code == "unsupported_file_type"
-                    and normalize_mime_type(document.name, document.mime_type) in eligible_mime_types(settings))
-            }
-            discover_kwargs = {
-                "encrypted_credentials": source.encrypted_credentials,
-                "selections": selections,
-                "force_file_ids": force_file_ids,
-            }
-            discover_kwargs["known_documents"] = {
-                document.external_file_id: (document.modified_at, document.index_status)
-                for document in known_rows
-            }
-            if source_provider in {"notion", "clickup"}:
-                from app.integrations.clickup import CLICKUP_PROCESSING_VERSION
-                from app.integrations.notion import NOTION_PROCESSING_VERSION
-                expected_version = (NOTION_PROCESSING_VERSION if source_provider == "notion"
-                                    else CLICKUP_PROCESSING_VERSION)
-                if any(document.index_status == "indexed" and
-                       document.processing_version != expected_version
-                       for document in known_rows):
-                    # Each space owns its index. Another space may already have
-                    # repaired the shared library node while this body is legacy.
-                    discover_kwargs["force_full"] = True
-            # A space without data (new, emptied or cleared) must walk its whole
-            # tree: a cursor saved by an earlier empty run would return nothing.
-            has_data = any(document.index_status != "removed" for document in known_rows)
-            manual = getattr(job, "manual_run_id", None)
-            if not has_data:
-                discover_kwargs["force_full"] = True
-            elif manual:
-                from app.library.manual_sync import run_mode
-                # Incremental runs use the provider delta; only "full" rediscovers.
-                if run_mode(session, job) == "full":
-                    discover_kwargs["force_full"] = True
-            if not discover_kwargs.get("force_full") and source_provider in ORPHAN_REINGEST_PROVIDERS:
-                # A delta never returns unchanged files: catalog files that no space indexes
-                # (left by a removed space) would stay invisible. Re-read them explicitly.
-                orphan_ids = LibraryService(session).orphan_file_ids(
-                    organization_id=job.organization_id, source_id=source.id
-                )
-                discover_kwargs["force_file_ids"] = force_file_ids | set(
-                    sorted(orphan_ids)[:MAX_ORPHAN_REINGEST]
-                )
+            discover_kwargs = _discover_kwargs(session, settings, job, source, source_provider, selections)
             from app.library.manual_sync import scoped_documents, update_progress
 
             last_progress_at = None
@@ -759,101 +926,24 @@ def reconcile_workspace_folder(self, job_id: str) -> None:  # type: ignore[no-un
             session.commit()
             session.refresh(source)
             if source.status != "connected":
-                service.fail(
-                    job_id=job.id, error_code="source_not_connected", expected_run_token=run_token
-                )
-                session.commit()
+                _fail(service, session, job.id, run_token, "source_not_connected")
                 return
             # Each batch is an independent durable unit. Full snapshot removals,
             # catalog pruning and provider cursors are applied only after all batches.
             batch_size = 25
             for start in range(0, len(document_results), batch_size):
-                batch = document_results[start:start + batch_size]
-                update_progress(session, job, stage="indexing")
-                session.commit()
-                require_active_sa_scope(session, source, folder, settings)
-                projected_job = service.apply_reconciliation(
-                    job_id=job.id, run_token=run_token,
-                    documents=DiscoveryResult(documents=batch, full_snapshot=False),
-                    manual_folders=source_folders, finalize=False,
-                    remove_missing=False, report_progress=False,
-                )
-                if projected_job is None:
-                    session.rollback()
+                if not _index_batch(
+                    service=service, session=session, session_factory=session_factory,
+                    settings=settings, job=job, run_token=run_token, source=source, folder=folder,
+                    document_results=document_results, source_folders=source_folders,
+                    outcomes=outcomes, start=start, batch_size=batch_size,
+                ):
                     return
-                # Do not commit an updated document before its vectors are ready.
-                # Progress is independent of the atomic document/vector write.
-                # PostgreSQL can publish it while the indexing transaction stays
-                # open; SQLite permits only one writer (test portability).
-                if session.get_bind().dialect.name == "postgresql":
-                    with session_factory() as progress_session:
-                        update_progress(progress_session, job, stage="embedding")
-                        progress_session.commit()
-                else:
-                    update_progress(session, job, stage="embedding")
-                EmbeddingService(
-                    session,
-                    OpenAIQuestionProvider(
-                        settings.openai_api_key.get_secret_value() if settings.openai_api_key else None
-                    ),
-                ).embed_workspace(
-                    scope=OrganizationScope(job.organization_id),
-                    workspace_folder_id=job.workspace_folder_id,
-                    external_file_ids=[item.external_file_id for item in batch],
-                )
-                completed_ids = {item.external_file_id for item in document_results[:start + batch_size]}
-                for outcome in outcomes:
-                    if outcome["external_id"] in completed_ids:
-                        outcome["processed"] = True
-                batch_errors = dict(session.execute(select(Document.external_file_id, Document.error_code).where(
-                    Document.organization_id == job.organization_id,
-                    Document.workspace_folder_id == job.workspace_folder_id,
-                    Document.external_file_id.in_([item.external_file_id for item in batch]),
-                    Document.index_status == "failed",
-                )).all())
-                batch_skipped = set(session.scalars(select(Document.external_file_id).where(
-                    Document.organization_id == job.organization_id,
-                    Document.workspace_folder_id == job.workspace_folder_id,
-                    Document.external_file_id.in_([item.external_file_id for item in batch]),
-                    Document.index_status == "skipped",
-                )))
-                for outcome in outcomes:
-                    if outcome["external_id"] in batch_errors:
-                        outcome["error_code"] = batch_errors[outcome["external_id"]]
-                    elif outcome["external_id"] in batch_skipped:
-                        # Empty content is history-only: it advances progress,
-                        # never counts as a failure.
-                        outcome.update(status="skipped", reason=EMPTY_CONTENT)
-                LibraryService(session).project_successful_sync(
-                    organization_id=job.organization_id, source=source,
-                    documents=batch, folders=source_folders,
-                    workspace_folder_id=job.workspace_folder_id, partial=True,
-                )
-                update_progress(session, job, stage="embedding", outcomes=outcomes,
-                                processed=sum(item["processed"] for item in outcomes),
-                                failed=sum(bool(item["error_code"]) for item in outcomes),
-                                skipped=sum(item.get("status") == "skipped" for item in outcomes),
-                                docs_ready=session.scalar(select(func.count(func.distinct(DocumentChunk.document_id))).join(
-                                    Document, Document.id == DocumentChunk.document_id,
-                                ).where(
-                                    Document.organization_id == job.organization_id,
-                                    Document.workspace_folder_id == job.workspace_folder_id,
-                                    Document.index_status == "indexed",
-                                    DocumentChunk.embedding.is_not(None),
-                                    DocumentChunk.embedding_model == EMBEDDING_MODEL,
-                                )) or 0)
-                projected_job.started_at = datetime.now(UTC)
-                session.commit()
             # Incremental discovery can be empty while old/null vectors need
             # repair after a model change. Preserve the workspace-wide backfill.
             update_progress(session, job, stage="embedding")
             session.commit()
-            EmbeddingService(
-                session,
-                OpenAIQuestionProvider(
-                    settings.openai_api_key.get_secret_value() if settings.openai_api_key else None
-                ),
-            ).embed_workspace(
+            _embedding_service(session, settings).embed_workspace(
                 scope=OrganizationScope(job.organization_id),
                 workspace_folder_id=job.workspace_folder_id,
             )
@@ -869,10 +959,7 @@ def reconcile_workspace_folder(self, job_id: str) -> None:  # type: ignore[no-un
             session.refresh(source)
             if source.status != "connected":
                 session.rollback()
-                service.fail(
-                    job_id=job.id, error_code="source_not_connected", expected_run_token=run_token
-                )
-                session.commit()
+                _fail(service, session, job.id, run_token, "source_not_connected")
                 return
             completed_job = service.finalize_reconciliation(
                 job_id=job.id,
@@ -895,29 +982,7 @@ def reconcile_workspace_folder(self, job_id: str) -> None:  # type: ignore[no-un
                 full_snapshot=bool(discovery and discovery.full_snapshot),
                 removed_file_ids=discovery.removed_file_ids if discovery else (),
             )
-            if discovery and discovery.delta_links is not None:
-                selections_by_id = {item.id: item for item in selections}
-                encrypt_delta_link = getattr(provider, "encrypt_delta_link", None)
-                for selection_id, cursor in discovery.delta_links.items():
-                    selection = selections_by_id.get(selection_id)
-                    if selection is not None:
-                        selection.encrypted_delta_link = (
-                            encrypt_delta_link(cursor)
-                            if cursor and encrypt_delta_link
-                            else None
-                        )
-            updated_credentials = getattr(provider, "updated_encrypted_credentials", None)
-            if updated_credentials:
-                source.encrypted_credentials = updated_credentials
-            if getattr(source, "provider", None) == "google_drive_sa" and discovery and discovery.full_snapshot:
-                from app.integrations.google_sa_models import DriveFolderLink
-                selected_roots = {x.external_folder_id for x in selections}
-                for link in session.scalars(select(DriveFolderLink).where(
-                    DriveFolderLink.organization_id == source.organization_id,
-                    DriveFolderLink.data_source_id == source.id,
-                    DriveFolderLink.external_folder_id.in_(selected_roots))):
-                    link.last_reconciled_at = completed_job.completed_at
-            source.last_synced_at = completed_job.completed_at
+            _store_cursors(session, source, provider, discovery, selections, completed_job)
             session.commit()
             refresh_followed_after_sync(session, settings, job.workspace_folder_id)
             trigger_automations_after_sync(session, settings, job.workspace_folder_id)
@@ -988,10 +1053,7 @@ def reconcile_workspace_folder(self, job_id: str) -> None:  # type: ignore[no-un
                     },
                 )
             if auth_rejected or self.request.retries >= self.max_retries:
-                service.fail(
-                    job_id=UUID(job_id), error_code="embedding_failed", expected_run_token=run_token
-                )
-                session.commit()
+                _fail(service, session, UUID(job_id), run_token, "embedding_failed")
                 logger.warning(
                     "workspace embedding failed",
                     extra={
@@ -1011,10 +1073,7 @@ def reconcile_workspace_folder(self, job_id: str) -> None:  # type: ignore[no-un
             # A limit check may follow a usage-record write. Discard every
             # uncommitted side effect before recording the terminal job state.
             session.rollback()
-            service.fail(
-                job_id=UUID(job_id), error_code="usage_limit_exceeded", expected_run_token=run_token
-            )
-            session.commit()
+            _fail(service, session, UUID(job_id), run_token, "usage_limit_exceeded")
             logger.warning(
                 "workspace reconciliation exceeded its organization usage limit",
                 extra={
@@ -1044,10 +1103,7 @@ def reconcile_workspace_folder(self, job_id: str) -> None:  # type: ignore[no-un
             if run_token is None:
                 raise
             if self.request.retries >= self.max_retries:
-                service.fail(
-                    job_id=UUID(job_id), error_code="sync_failed", expected_run_token=run_token
-                )
-                session.commit()
+                _fail(service, session, UUID(job_id), run_token, "sync_failed")
                 logger.warning(
                     "workspace reconciliation failed",
                     extra={
