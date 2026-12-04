@@ -435,12 +435,6 @@ class LibraryService:
         """Load indexed document references for a browse page in one query."""
         return self.documents_and_indexing_for_nodes(scope=scope, nodes=nodes, access=access)[0]
 
-    def indexing_for_nodes(
-        self, *, scope: OrganizationScope, nodes: list[LibraryNode], access: SpaceAccess | None
-    ) -> dict[UUID, FileIndexing]:
-        """Indexing state of each file node of a page (no document text is read)."""
-        return self.documents_and_indexing_for_nodes(scope=scope, nodes=nodes, access=access)[1]
-
     def documents_and_indexing_for_nodes(
         self, *, scope: OrganizationScope, nodes: list[LibraryNode], access: SpaceAccess | None
     ) -> tuple[dict[UUID, list[IndexedDocumentProvenance]], dict[UUID, FileIndexing]]:
