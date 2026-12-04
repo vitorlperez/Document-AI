@@ -7,7 +7,7 @@ const read = (path) => readFileSync(new URL(`../app/${path}`, import.meta.url), 
 
 test("avatarInitial prefers the name, falls back to the e-mail, then to ?", () => {
   assert.equal(avatarInitial("ana souza", "x@y.z"), "A");
-  assert.equal(avatarInitial("", "vitor@x.com"), "V");
+  assert.equal(avatarInitial("", "alex@x.com"), "A");
   assert.equal(avatarInitial(null, "  émerson@x.com"), "É");
   assert.equal(avatarInitial("", ""), "?");
   assert.equal(avatarInitial(undefined, undefined), "?");

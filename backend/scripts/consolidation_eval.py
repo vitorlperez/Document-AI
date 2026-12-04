@@ -55,7 +55,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--embedding-cache', type=Path, required=True)
-    parser.add_argument('--question', default='Em quais empresas o Vitor trabalhou e quando?')
+    parser.add_argument('--question', default='Em quais empresas o Alex trabalhou e quando?')
     args = parser.parse_args()
     settings = get_settings()
     cache = json.loads(args.embedding_cache.read_text()) if args.embedding_cache.exists() else {}

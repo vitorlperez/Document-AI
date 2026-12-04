@@ -6,7 +6,7 @@ Status: corrigido e validado localmente; a API em execução requer rebuild.
 
 Conversa local `dfe6d21c-00c0-4482-a70c-0fc80d2d9f33`, última mensagem
 às 2026-09-29 19:50:49 UTC: “E dentro dessa pasta, o que temos de informacao
-sobre o Vitor?”. O contexto persistido inclui a menção de pasta
+sobre o Alex?”. O contexto persistido inclui a menção de pasta
 `cafa63fd-986a-40b1-ab45-d838f5bf4307` (Test Document-AI).
 As três perguntas anteriores são as do transcript fornecido pelo usuário.
 
@@ -20,7 +20,7 @@ HTTP 200 em 20902 ms. O timeout pertence à terceira pergunta, que teve
 
 Reprodução sem escrita no banco, executando AgentService no container existente
 com os seis registros de histórico, providers e menção originais e decisão LLM
-mockada igual à persistida: recupera Vitor_Perez_Resume_Revised.pdf, Escopo MPS e
+mockada igual à persistida: recupera Alex_Moreira_Resume_Revised.pdf, Escopo MPS e
 Escopo de MPS, sem consultar a pasta escolhida. O classificador recebe as quatro
 últimas mensagens (500 caracteres cada), contagens de menções e os nomes dessa
 lista antiga. A síntese recebe pergunta atual, intenção, catálogo e trechos dos

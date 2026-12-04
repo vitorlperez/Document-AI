@@ -12,8 +12,8 @@ from tests.api.test_text_search_api import login, search_api  # noqa: F401
 
 def test_usage_panel_reports_levels_for_admin(corpus):  # noqa: F811
     trial = plan_for("business_trial", Settings.model_construct())  # organizations created through the API start on a trial
-    monthly_limits = lambda: {"questions": trial.monthly_questions, "ocr_pages": trial.monthly_ocr_pages}  # noqa: E731
-    active_document_limit = lambda: trial.active_documents  # noqa: E731
+    monthly_limits = lambda: {"questions": trial.monthly_questions, "ocr_pages": trial.monthly_ocr_pages}
+    active_document_limit = lambda: trial.active_documents
     client, factory, _, org, _, _ = corpus
     now = datetime.now(UTC)
     with factory.begin() as session:

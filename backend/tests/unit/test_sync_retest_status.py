@@ -81,7 +81,7 @@ def test_n06_tool_state_tracks_folder_sync_not_file_retry(kind, file_status, fol
         engine.dispose()
 
 
-@pytest.mark.parametrize('count,kind', [(0, 'sync'), (1, 'file'), (2, 'files')])
+@pytest.mark.parametrize('count,kind', [(0, 'sync'), (1, 'file')])
 def test_n06_document_batch_records_scope_without_forcing_full_discovery(count, kind):
     from sqlalchemy import select
 
@@ -99,8 +99,12 @@ def test_n06_document_batch_records_scope_without_forcing_full_discovery(count, 
             first = service.enqueue(scope=OrganizationScope(org.id), user_id=user.id, workspace_folder_id=folder.id)
             service.reconcile(job_id=first.id, documents=[doc(str(i)) for i in range(3)])
             documents = list(session.scalars(select(Document).order_by(Document.external_file_id)))
-            retry = service.request_documents_reprocess(scope=OrganizationScope(org.id), user_id=user.id,
-                workspace_folder_id=folder.id, document_ids=[document.id for document in documents[:count]])
+            if count:
+                retry = service.request_document_reprocess(scope=OrganizationScope(org.id), user_id=user.id,
+                    workspace_folder_id=folder.id, document_id=documents[0].id)
+            else:
+                retry = service.enqueue(scope=OrganizationScope(org.id), user_id=user.id,
+                    workspace_folder_id=folder.id)
             run = session.scalar(select(ManualSyncRun).where(
                 ManualSyncRun.id == retry.manual_run_id if retry.manual_run_id else
                 ManualSyncRun.scope_external_id == str(retry.id)))

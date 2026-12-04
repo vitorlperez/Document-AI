@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.audit_usage.models import AuditLog
 from app.core.scoping import OrganizationScope
+from app.entitlements.service import require_source_quota
 from app.ingestion.service import DiscoveredDocument, DiscoveryResult
 from app.integrations.credentials import OAuthCredentials
 from app.integrations.errors import SourceItemUnavailable, SourceRemoteUnauthorized
@@ -27,7 +28,6 @@ from app.integrations.http import (
 )
 from app.integrations.models import DataSource
 from app.integrations.oauth_base import OAuthConnectionServiceBase
-from app.entitlements.service import require_source_quota
 
 CLICKUP_API = "https://api.clickup.com"
 # 100 requests/minute/token on Free, Unlimited and Business plans: stay below it.

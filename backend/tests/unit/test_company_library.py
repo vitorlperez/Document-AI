@@ -378,10 +378,10 @@ def test_library_metadata_search_and_sync_statuses_are_member_scoped(session: Se
     session.flush()
     session.add(LibraryNode(organization_id=organization.id, source_id=source.id, parent_id=folder.id, external_id="brief", kind="file", name="Campaign Brief.pdf", mime_type="application/pdf", source_url=None))
     session.flush()
-    result = service.search_names(scope=OrganizationScope(organization.id), user_id=user.id, query=" campaign ")
+    result = service.search_page(scope=OrganizationScope(organization.id), user_id=user.id, query=" campaign ", page=1, page_size=50).items
     assert [(item.kind, item.name) for item in result] == [("folder", "Campaigns"), ("file", "Campaign Brief.pdf")]
     with pytest.raises(ValueError):
-        service.search_names(scope=OrganizationScope(organization.id), user_id=user.id, query="   ")
+        service.search_page(scope=OrganizationScope(organization.id), user_id=user.id, query="   ", page=1, page_size=50)
 
     session.add_all([
         ProcessingJob(organization_id=organization.id, workspace_folder_id=workspace.id, idempotency_key="syncing", status=ProcessingJobStatus.SYNCING),

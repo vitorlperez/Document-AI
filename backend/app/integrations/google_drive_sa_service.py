@@ -7,6 +7,7 @@ from sqlalchemy import delete, func, select, update
 
 from app.audit_usage.models import AuditLog
 from app.core.scoping import OrganizationScope
+from app.entitlements.service import require_source_quota
 from app.integrations.google_drive import RemoteFolder
 from app.integrations.google_drive_sa import (
     FolderAccessLost,
@@ -29,7 +30,6 @@ from app.spaces import enrollment
 from app.spaces.service import SpaceNotFound, SpaceService
 from app.workspaces.models import WorkspaceFolder, WorkspaceFolderSelection
 from app.workspaces.service import WorkspaceScope, WorkspaceService
-from app.entitlements.service import require_source_quota
 
 logger = logging.getLogger("document_intelligence.integration")
 

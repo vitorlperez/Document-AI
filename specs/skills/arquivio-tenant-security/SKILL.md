@@ -9,7 +9,7 @@ Pacote fonte do projeto, ainda não instalado no catálogo do Overclock. Destina
 
 ## Referências
 
-Leia o dossiê e o contrato de escopo. Para conteúdo não confiável, consulte `docs/seguranca/prompt-injection-rag.md`; para canais externos, `docs/seguranca/threat-model-api-mcp-canais.md`. Localize os serviços e consumidores afetados por Graphify.
+Leia o dossiê e o contrato de escopo. Para conteúdo não confiável, consulte `docs/seguranca/prompt-injection-rag.md`; para canais externos, `docs/seguranca/threat-model-api-mcp-canais.md`. Localize os serviços e consumidores afetados com `rg`/`git grep`.
 
 ## Método
 

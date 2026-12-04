@@ -27,3 +27,5 @@ Entregas incrementais com testes primeiro; spikes externos e gates operacionais 
 
 - specs/plans/integracoes/01-cobertura-e-nucleo.md
 - specs/plans/integracoes/00-indice.md §4
+
+> Nota: Oracle descontinuado em 2026-12; Railway é o único alvo.

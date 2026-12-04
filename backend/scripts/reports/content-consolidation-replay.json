@@ -13,7 +13,7 @@
     "elapsed_seconds": 25.852141261973884,
     "citations": [
       {
-        "name": "Vitor_Perez_Resume_Revised_pt",
+        "name": "Alex_Moreira_Resume_Revised_pt",
         "has_link": true
       },
       {
@@ -21,7 +21,7 @@
         "has_link": true
       },
       {
-        "name": "Vitor_Perez_Resume_Revised.pdf",
+        "name": "Alex_Moreira_Resume_Revised.pdf",
         "has_link": true
       },
       {
@@ -31,7 +31,7 @@
     ],
     "evidence": [
       {
-        "name": "Vitor_Perez_Resume_Revised_pt",
+        "name": "Alex_Moreira_Resume_Revised_pt",
         "chars": 5835,
         "sha256": "b3037288fd02c8724e9c511004ada5fd0420436996f393837e75bb69d671860d",
         "chunks": 42
@@ -43,7 +43,7 @@
         "chunks": 17
       },
       {
-        "name": "Vitor_Perez_Resume_Revised.pdf",
+        "name": "Alex_Moreira_Resume_Revised.pdf",
         "chars": 5490,
         "sha256": "2cd35f4e2ae1412c35170344efd08fb7c7c29b625c10c2edd64db5d4cef35ccd",
         "chunks": 3
@@ -220,7 +220,7 @@
     ],
     "evidence": [
       {
-        "name": "Vitor_Perez_Resume_Revised_pt",
+        "name": "Alex_Moreira_Resume_Revised_pt",
         "chars": 5835,
         "sha256": "b3037288fd02c8724e9c511004ada5fd0420436996f393837e75bb69d671860d",
         "chunks": 42
@@ -232,7 +232,7 @@
         "chunks": 17
       },
       {
-        "name": "Vitor_Perez_Resume_Revised.pdf",
+        "name": "Alex_Moreira_Resume_Revised.pdf",
         "chars": 5490,
         "sha256": "2cd35f4e2ae1412c35170344efd08fb7c7c29b625c10c2edd64db5d4cef35ccd",
         "chunks": 3

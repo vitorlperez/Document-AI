@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from app.audit_usage.models import AuditLog
 from app.core.scoping import OrganizationScope
+from app.entitlements.service import require_source_quota
 from app.ingestion.extraction import ELIGIBLE_MIME_TYPES, extract_blocks, limits
 from app.ingestion.extraction.errors import ExtractionError
 from app.ingestion.extraction.mime import normalize_mime_type
@@ -31,7 +32,6 @@ from app.integrations.keyring import build_fernet, rotate_token
 from app.integrations.models import DataSource
 from app.integrations.oauth_base import OAuthConnectionServiceBase
 from app.workspaces.models import WorkspaceFolder, WorkspaceFolderSelection
-from app.entitlements.service import require_source_quota
 
 logger = logging.getLogger("document_intelligence.integration")
 # The common audience accepts both Microsoft personal and work/school accounts.

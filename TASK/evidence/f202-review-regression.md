@@ -82,8 +82,8 @@ legado continua aceitando listas sob cabeçalhos, mas passa pelos mesmos filtros
 Limite explícito: a sobreposição lexical e a ocorrência literal do excerto são
 checagens conservadoras de fundamentação, não uma garantia geral de verdade ou
 entailment semântico. Por isso o prompt estruturado pede síntese extrativa no
-idioma do trecho. O caso específico `Vitor fundou uma empresa milionária` com
-uma referência válida ao trecho `Vitor é engenheiro de software em Manaus` foi
+idioma do trecho. O caso específico `Alex fundou uma empresa milionária` com
+uma referência válida ao trecho `Alex é engenheiro de software em Manaus` foi
 rejeitado tanto no contrato legado quanto no estruturado e não contou cobertura.
 
 Validação pós-correção:
@@ -115,9 +115,9 @@ por nome quando dois documentos autorizados tinham o mesmo nome.
 
 Três regressões foram adicionadas antes da correção e falharam (`3 failed`):
 
-- `Vitor não é engenheiro de software em Manaus` era aceito contra o trecho
-  afirmativo `Vitor é engenheiro de software em Manaus`;
-- `Vitor é engenheiro ... e fundou uma empresa milionária` era aceito usando a
+- `Alex não é engenheiro de software em Manaus` era aceito contra o trecho
+  afirmativo `Alex é engenheiro de software em Manaus`;
+- `Alex é engenheiro ... e fundou uma empresa milionária` era aceito usando a
   mesma citação, embora o fato adicional não estivesse no texto-fonte;
 - dois documentos distintos chamados `Profile.pdf` faziam o resumo válido do
   primeiro desaparecer.

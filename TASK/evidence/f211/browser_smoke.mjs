@@ -1,5 +1,5 @@
 // Local fixture only. All auth requests go to preview_gateway.py, never WorkOS.
-import { chromium } from "/Users/vitorperez/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs";
+import { chromium } from "/Users/<user>/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs";
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 

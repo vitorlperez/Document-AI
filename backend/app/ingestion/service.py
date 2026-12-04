@@ -12,10 +12,10 @@ from sqlalchemy.orm import Session
 
 from app.audit_usage.models import AuditLog, SavedQuery
 from app.audit_usage.service import UsageLimitExceeded, UsageService, effective_active_documents
-from app.entitlements.resolver import entitlements_for
 from app.core.access_errors import SyncAccessDenied
 from app.core.scoping import OrganizationScope
 from app.core.sqlids import ids_clause
+from app.entitlements.resolver import entitlements_for
 from app.ingestion.blocks import ExtractedBlock
 from app.ingestion.extraction import (
     ELIGIBLE_MIME_TYPES,  # noqa: F401 -- compatibility re-export
@@ -243,23 +243,6 @@ class IngestionService:
             record_sync(self.session, job, folder, user_id)
         return job
 
-    def indexed_documents(
-        self, *, scope: OrganizationScope, user_id: UUID, workspace_folder_id: UUID
-    ) -> list[Document]:
-        self.require_active_member(scope=scope, user_id=user_id)
-        self.require_folder(scope=scope, workspace_folder_id=workspace_folder_id)
-        return list(
-            self.session.scalars(
-                select(Document)
-                .where(
-                    Document.organization_id == scope.organization_id,
-                    Document.workspace_folder_id == workspace_folder_id,
-                    Document.index_status == "indexed",
-                )
-                .order_by(Document.name, Document.id)
-            )
-        )
-
     def document_counts(
         self, *, scope: OrganizationScope, user_id: UUID, workspace_folder_id: UUID
     ) -> dict[str, int]:
@@ -341,41 +324,6 @@ class IngestionService:
                             record_history=False)
         from app.library.manual_sync import record_sync
         record_sync(self.session, job, _folder, user_id, documents=[document])
-        return job
-
-    def request_documents_reprocess(
-        self,
-        *,
-        scope: OrganizationScope,
-        user_id: UUID,
-        workspace_folder_id: UUID,
-        document_ids: list[UUID],
-    ) -> ProcessingJob:
-        """Mark several documents of one workspace stale and queue a single sync."""
-        managed = [
-            self._managed_document(
-                scope=scope, user_id=user_id, workspace_folder_id=workspace_folder_id, document_id=document_id
-            )
-            for document_id in document_ids
-        ]
-        self._require_no_active_job(scope=scope, workspace_folder_id=workspace_folder_id)
-        for document, _folder in managed:
-            document.content_hash = ""
-            self.session.add(
-                AuditLog(
-                    organization_id=scope.organization_id,
-                    actor_user_id=user_id,
-                    action="document_index.reprocess_requested",
-                    target_type="document",
-                    target_id=document.id,
-                )
-            )
-        self.session.flush()
-        job = self.enqueue(scope=scope, user_id=user_id, workspace_folder_id=workspace_folder_id,
-                            record_history=False)
-        from app.library.manual_sync import record_sync
-        record_sync(self.session, job, self._folder_for_job(job), user_id,
-                    documents=[document for document, _folder in managed])
         return job
 
     def remove_workspace(

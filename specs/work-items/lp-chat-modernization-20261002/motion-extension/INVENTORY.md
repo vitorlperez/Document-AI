@@ -6,7 +6,7 @@ H4 **provided**: direção A mantida; mais modernidade por transições; incluir
 
 ## 1. Evidência, método e cobertura
 
-Skills: **inline [oc-design-dna, oc-browser]**, arquivos completos consultados em `/Users/vitorperez/.codex/skills/{oc-design-dna,oc-browser}/SKILL.md`. Retomado DNA h-ed autoral, sem transportar keyframes/assets Dust. Aplicação nesta extensão: proveniência de cada decisão, inventário de estados reais, timings concretos, redução, gaps honestos. Não é emissão de um segundo design-system completo; o linter de ~12 artefatos da skill pertence ao DNA anterior e não atesta estes três documentos.
+Skills: **inline [oc-design-dna, oc-browser]**, arquivos completos consultados em `~/.codex/skills/{oc-design-dna,oc-browser}/SKILL.md`. Retomado DNA h-ed autoral, sem transportar keyframes/assets Dust. Aplicação nesta extensão: proveniência de cada decisão, inventário de estados reais, timings concretos, redução, gaps honestos. Não é emissão de um segundo design-system completo; o linter de ~12 artefatos da skill pertence ao DNA anterior e não atesta estes três documentos.
 
 Antes das relações de código: AGENTS.md e skill graphify lidos; `graphify query 'Modal Dialog Sheet Drawer FocusTrap useDismissableLayer workspace settings integrations conversation organization members confirmation overlay' --budget 6000` e `graphify query 'ModalOverlay modal-dismiss useModalDismiss useModalFocus' --budget 7000`, ambos exit 0. Segunda consulta retornou 92 nós/308 relações. `graphify-out/wiki/index.md` não existe. Grafo usado para localizar relações, não como prova de linha atual; call sites corroborados na árvore atual. Nenhum graph update executado.
 

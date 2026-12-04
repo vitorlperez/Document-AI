@@ -1,6 +1,6 @@
 # ArquivIO — Google Drive "e-mail-robô" em produção: passo a passo do DONO
 
-Para: Vitor Perez (VL PEREZ LTDA, www.arquivio.com.br, Railway) · Data: 14/10/2026 · Sem commit.
+Para: Alex Moreira (Exemplo Tecnologia LTDA, www.arquivio.com.br, Railway) · Data: 14/10/2026 · Sem commit.
 Este guia é só do que **você** (a pessoa) faz ou confere. O que o pane-687 faz (código, provisionamento sob demanda, deploy, envs) está marcado como **[pane]**.
 Fontes técnicas: `drive-sa-operations.md`, `drive-service-account-design.md`, `drive-service-account-poc-result.md`, `drive-sa-e2e-result.md`, `casa-rfq.md` e o código (`backend/app/core/config.py`, `.env.example`).
 
@@ -195,7 +195,7 @@ Páginas do app: `frontend/app/privacidade/page.tsx` e `frontend/app/termos/page
 - [ ] Incluir a **retenção ao remover o compartilhamento**: a leitura para; o conteúdo indexado é **ocultado imediatamente** e **apagado em até 14 dias** (ou "Apagar agora" a pedido). Se mudar a decisão para "apagar na hora", ajuste o texto.
 - [ ] **OpenAI como subprocessador**: o texto extraído é enviado à OpenAI para gerar embeddings/respostas. Declare isso e o país de tratamento (LGPD).
 - [ ] **Limited Use (opcional)**: a política "Google API Services User Data Policy / Limited Use" vale para dados obtidos via **OAuth** (escopos do Google). No modo robô o acesso é por compartilhamento direto (sem OAuth do usuário), então não é obrigatório; ainda assim, incluir uma frase de que o uso é limitado ao serviço contratado reforça a confiança e o processo CASA do OAuth ([casa-rfq.md](casa-rfq.md) já assume que a política mostre isso).
-- [ ] Citar quem opera: VL PEREZ LTDA, CNPJ 61.265.563/0001-04.
+- [ ] Citar quem opera: Exemplo Tecnologia LTDA, CNPJ 00.000.000/0001-00.
 
 ### 4.2 Texto de onboarding (sugestão para a tela e e-mail)
 

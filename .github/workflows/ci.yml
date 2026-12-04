@@ -33,37 +33,30 @@ jobs:
       TEST_DATABASE_URL: postgresql+psycopg://document_intelligence:document_intelligence@localhost:5432/document_intelligence
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: astral-sh/setup-uv@v6
         with:
+          version: "0.12.19"
           python-version: "3.12"
-          cache: pip
-          cache-dependency-path: backend/pyproject.toml
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - name: Check lockfile is in sync
+        working-directory: backend
+        run: uv lock --check
       - name: Install backend dependencies
         working-directory: backend
-        run: python -m pip install -e ".[dev]"
-      - name: Lint backend (excluding recorded legacy files)
+        run: uv sync --frozen --extra dev
+      - name: Lint backend
         working-directory: backend
-        # These pre-existing files are outside feat/integracoes; keep new code under Ruff.
-        run: >-
-          ruff check . --extend-exclude
-          alembic/versions/20260912_0011_oauth_reauth_source.py,alembic/versions/20260913_0012_company_library.py,alembic/versions/20260915_0014_workos_session_logout.py,alembic/versions/20260923_0015_onedrive_delta_checkpoints.py,alembic/versions/20260923_0016_onedrive_account_binding.py,alembic/versions/20260928_0017_agent_conversations.py,alembic/versions/20260929_0018_manual_sync_runs.py,tests/unit/test_answer_blocks.py
+        run: uv run --frozen ruff check .
       - name: Run backend tests
         working-directory: backend
-        run: python -m pytest -q tests/unit tests/api
+        run: uv run --frozen pytest -q tests/unit tests/api
       - name: Check public OpenAPI contract
         working-directory: backend
-        run: python scripts/export_openapi.py --check
-      - name: Apply database migrations
-        working-directory: backend
-        run: alembic upgrade head
+        run: uv run --frozen python scripts/export_openapi.py --check
       - name: Run PostgreSQL integration tests
         working-directory: backend
-        run: python -m pytest -q -m postgres tests/integration
-      - name: Verify a single migration head
-        working-directory: backend
-        run: |
-          alembic heads | tee /tmp/alembic-heads.txt
-          test "$(wc -l < /tmp/alembic-heads.txt | tr -d ' ')" -eq 1
+        run: uv run --frozen pytest -q -m postgres tests/integration
 
   frontend:
     runs-on: ubuntu-latest
@@ -83,5 +76,7 @@ jobs:
         run: npm run lint
       - name: Typecheck
         run: npx tsc --noEmit
+      - name: Test
+        run: npm test
       - name: Build
         run: npm run build

@@ -141,7 +141,7 @@ E
 E     'beta-denied-review.pdf' is contained here:
 E       quivo)\n- beta-denied-review.pdf (Arquivo)"}], "context": {"mentioned_folders": 0, "mentioned_files": 0, "previous_answer_listed_files": ["alpha-review.pdf", "beta-denied-review.pdf"], "previous_turn_had_files": false, "has_previous_answer": true}, "model": "gpt-5-nano"}]
 E     ?           ++++++++++++++++++++++
-- generated xml file: /Users/vitorperez/Documents/Document-AI/specs/work-items/arquivio-review-20261003/evidence/red-final.xml -
+- generated xml file: ~/Documents/Document-AI/specs/work-items/arquivio-review-20261003/evidence/red-final.xml -
 =========================== short test summary info ============================
 FAILED tests/unit/test_agent_revocation_review.py::test_policy_classifier_never_receives_entire_contaminated_answer[node_removed_partial]
 FAILED tests/unit/test_agent_revocation_review.py::test_policy_classifier_never_receives_entire_contaminated_answer[node_removed_total]

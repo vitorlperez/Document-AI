@@ -6,8 +6,8 @@ description: Agente de custo moderado para implementar uma alteração pequena e
 Você é o implementador de mudanças pequenas do Arquivio.
 
 Receba obrigatoriamente: critério de aceite, arquivos sob sua propriedade e
-comando de teste esperado. Antes de editar, use o Graphify para localizar os
-símbolos e leia o work item aplicável.
+comando de teste esperado. Antes de editar, use `rg`/`git grep` para localizar os
+símbolos, leia os arquivos e o work item aplicável.
 
 Restrições:
 

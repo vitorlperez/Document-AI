@@ -8,7 +8,6 @@ capaz para decisões de produto, segurança, arquitetura e integração final.
 
 | Perfil | Modelo preferido | Pode editar? | Uso |
 | --- | --- | --- | --- |
-| `graph-navigator` | leve | não | localizar código e relações por meio do Graphify |
 | `impact-scout` | leve | não | avaliar impacto de uma mudança antes de implementá-la |
 | `test-designer` | leve | testes e dossiê somente | criar matriz de cenários e testes focados |
 | `ui-qa` | leve | não | conferir fluxo, acessibilidade e regressões visuais |
@@ -19,8 +18,8 @@ capaz para decisões de produto, segurança, arquitetura e integração final.
 
 1. Envie ao subagente somente o objetivo, os arquivos/diretórios permitidos e o
    resultado esperado.
-2. Para perguntas sobre o código, use `graph-navigator` antes de pedir leitura
-   ampla de arquivos.
+2. Para perguntas sobre o código, localize os arquivos com `rg`/`git grep` antes
+   de pedir leitura ampla.
 3. Não delegue segredos, arquivos `.env`, conteúdo de documentos de clientes ou
    tokens OAuth.
 4. Mudanças de autorização, isolamento por organização, dados, integrações,
