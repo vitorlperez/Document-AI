@@ -152,6 +152,9 @@ class Settings(BaseSettings):
             raise ValueError("DEPLOYMENT_MODE=self_host requires BILLING_PROVIDER=none")
         if self.email_provider == "smtp" and not (self.smtp_host or "").strip():
             raise ValueError("EMAIL_PROVIDER=smtp requires SMTP_HOST")
+        if (self.email_provider == "log" and self.deployment_mode == "cloud"
+                and self.environment.strip().lower() == "production"):
+            raise ValueError("EMAIL_PROVIDER=log is refused in a cloud production deployment")
         return self
 
     workos_api_key: SecretStr | None = None

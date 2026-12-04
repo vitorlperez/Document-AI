@@ -1,6 +1,9 @@
 """Outbound invitation delivery boundary."""
 
 import logging
+import smtplib
+import ssl
+from email.message import EmailMessage
 from typing import Protocol
 
 import requests
@@ -80,6 +83,77 @@ class ResendEmailDelivery:
         return True
 
 
-def email_delivery_from_settings(settings) -> ResendEmailDelivery:
+SMTP_TIMEOUT_SECONDS = 15
+
+
+class SmtpEmailDelivery:
+    """Generic transactional e-mail over SMTP (stdlib smtplib), for self-hosted instances.
+
+    Same contract as the Resend adapter: unconfigured or failing delivery is logged (never with
+    the password, recipient or body) and returned as False.
+    """
+
+    def __init__(self, *, host: str | None, port: int, username: str | None, password: str | None,
+                 use_tls: bool, from_email: str | None, timeout: float = SMTP_TIMEOUT_SECONDS):
+        self.host = host
+        self.port = port
+        self.username = username
+        self.password = password
+        self.use_tls = use_tls
+        self.from_email = from_email
+        self.timeout = timeout
+
+    def send_email(self, *, recipient: str, subject: str, html: str, text: str | None = None) -> bool:
+        if not self.host or not self.from_email:
+            logger.info("smtp e-mail delivery not configured; skipping e-mail")
+            return False
+        message = EmailMessage()
+        message["From"] = self.from_email
+        message["To"] = recipient
+        message["Subject"] = subject
+        message.set_content(text if text is not None else "Esta mensagem requer um cliente de e-mail com suporte a HTML.")
+        message.add_alternative(html, subtype="html")
+        try:
+            with smtplib.SMTP(self.host, self.port, timeout=self.timeout) as client:
+                if self.use_tls:
+                    client.starttls(context=ssl.create_default_context())
+                if self.username:
+                    client.login(self.username, self.password or "")
+                client.send_message(message)
+        except (smtplib.SMTPException, OSError) as error:
+            logger.error("smtp e-mail delivery failure: %s", type(error).__name__)
+            return False
+        return True
+
+
+class LogEmailDelivery:
+    """Writes the e-mail to the application log instead of sending it.
+
+    The log is the operator's channel on a one-person self-hosted instance (verification and
+    reset codes). Settings refuses this provider in a cloud production deployment.
+    """
+
+    def send_email(self, *, recipient: str, subject: str, html: str, text: str | None = None) -> bool:
+        logger.warning("e-mail (log delivery) to=%s subject=%s body=%s", recipient, subject, text if text is not None else html)
+        return True
+
+
+def build_email_delivery(settings) -> EmailDeliveryPort:
+    provider = settings.email_provider
+    if provider == "smtp":
+        return SmtpEmailDelivery(
+            host=settings.smtp_host,
+            port=settings.smtp_port,
+            username=settings.smtp_username,
+            password=settings.smtp_password.get_secret_value() if settings.smtp_password else None,
+            use_tls=settings.smtp_use_tls,
+            from_email=settings.invitation_from_email,
+        )
+    if provider == "log":
+        return LogEmailDelivery()
     key = settings.resend_api_key.get_secret_value() if settings.resend_api_key else None
     return ResendEmailDelivery(api_key=key, from_email=settings.invitation_from_email)
+
+
+def email_delivery_from_settings(settings) -> EmailDeliveryPort:
+    return build_email_delivery(settings)
