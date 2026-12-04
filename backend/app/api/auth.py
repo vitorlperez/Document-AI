@@ -270,7 +270,7 @@ def confirm_password_reset(payload: ResetConfirmInput, request: Request, session
     if not token or len(token) > 4096:
         raise HTTPException(400, "Este link não é válido. Solicite um novo link.")
     subject = _gateway_call(request.app.state.auth_gateway.confirm_password_reset, token=token, password=_password(payload.password, new=True))
-    identity = session.scalar(select(AuthIdentity).where(AuthIdentity.provider == "workos", AuthIdentity.provider_subject == subject))
+    identity = session.scalar(select(AuthIdentity).where(AuthIdentity.provider == request.app.state.settings.auth_provider, AuthIdentity.provider_subject == subject))
     if identity:
         IdentityService(session).revoke_user_sessions(user_id=identity.user_id)
     # WorkOS confirms the reset and automatically revokes its active sessions.

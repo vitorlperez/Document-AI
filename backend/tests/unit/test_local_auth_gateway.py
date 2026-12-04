@@ -1,0 +1,222 @@
+import logging
+import re
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.core.models import Base
+from app.identity import local_gateway
+from app.identity.auth import (
+    AuthenticationRejected,
+    AuthenticationUnavailable,
+    IdentityService,
+    PendingEmailVerification,
+    VerifiedIdentity,
+)
+from app.identity.local_gateway import LocalAuthGateway, hash_password, verify_password
+from app.identity.models import AuthIdentity, LocalAuthToken, LocalCredential, User, UserSession
+
+PASSWORD = "correct horse battery"
+
+
+class CapturingEmail:
+    def __init__(self) -> None:
+        self.messages: list[dict[str, str]] = []
+
+    def send_email(self, *, recipient: str, subject: str, html: str, text: str | None = None) -> bool:
+        self.messages.append({"recipient": recipient, "subject": subject, "text": text or html})
+        return True
+
+
+@pytest.fixture()
+def env():
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    email = CapturingEmail()
+    yield LocalAuthGateway(session_factory=factory, email_delivery=email), factory, email
+    engine.dispose()
+
+
+def login(gateway, email="owner@example.test", password=PASSWORD):
+    return gateway.authenticate_password(email=email, password=password, ip_address=None, user_agent=None)
+
+
+def mint(gateway, email="owner@example.test", verified=True):
+    return gateway.create_account(email=email, password=PASSWORD, verified=verified)
+
+
+def test_hash_is_not_the_password_and_carries_versioned_parameters():
+    stored = hash_password(PASSWORD)
+    assert PASSWORD not in stored
+    assert stored.startswith("scrypt$v1$n=32768,r=8,p=1$")
+    assert len(stored.split("$")[3]) == 24  # 16-byte salt, base64
+    assert stored != hash_password(PASSWORD)  # random salt
+    assert verify_password(PASSWORD, stored) and not verify_password(PASSWORD + "x", stored)
+    assert not verify_password(PASSWORD, "scrypt$v1$n=3,r=8,p=1$AAAA$AAAA") and not verify_password(PASSWORD, "garbage")
+
+
+def test_correct_login_emits_local_identity_and_wrong_password_is_rejected(env):
+    gateway, factory, _ = env
+    user_id = mint(gateway)
+    identity = login(gateway)
+    assert identity == VerifiedIdentity(provider="local", subject=str(user_id), email="owner@example.test")
+    with factory() as session:
+        assert IdentityService(session).establish_identity(identity).id == user_id
+    with pytest.raises(AuthenticationRejected):
+        login(gateway, password="wrong password!!")
+
+
+def test_unknown_email_gets_the_same_error_and_still_pays_for_scrypt(env, monkeypatch):
+    gateway, _, _ = env
+    mint(gateway)
+    calls = []
+    real = local_gateway.scrypt
+    monkeypatch.setattr(local_gateway, "scrypt", lambda *a, **k: calls.append(1) or real(*a, **k))
+    with pytest.raises(AuthenticationRejected) as wrong:
+        login(gateway, password="wrong password!!")
+    known_calls = len(calls)
+    with pytest.raises(AuthenticationRejected) as unknown:
+        login(gateway, email="nobody@example.test")
+    assert str(wrong.value) == str(unknown.value)
+    assert known_calls >= 1 and len(calls) - known_calls >= 1
+
+
+def test_oversized_password_is_rejected_before_scrypt(env, monkeypatch):
+    gateway, _, _ = env
+    monkeypatch.setattr(local_gateway, "scrypt", lambda *a, **k: pytest.fail("scrypt must not run"))
+    with pytest.raises(AuthenticationRejected):
+        login(gateway, password="x" * 1025)
+    with pytest.raises(AuthenticationRejected):
+        gateway.confirm_password_reset(token="a.b", password="é" * 600)
+
+
+def test_account_locks_after_repeated_failures_without_an_oracle(env):
+    gateway, factory, _ = env
+    mint(gateway)
+    messages = set()
+    for _ in range(5):
+        with pytest.raises(AuthenticationRejected) as error:
+            login(gateway, password="wrong password!!")
+        messages.add(str(error.value))
+    with pytest.raises(AuthenticationRejected) as locked:  # correct password, but locked
+        login(gateway)
+    assert messages == {str(locked.value)}
+    with factory() as session:
+        credential = session.scalars(select(LocalCredential)).one()
+        credential.locked_until = datetime.now(UTC) - timedelta(seconds=1)
+        session.commit()
+    assert login(gateway).provider == "local"
+
+
+def reset_token(gateway, email_port, email="owner@example.test"):
+    gateway.request_password_reset(email=email)
+    return re.search(r"([0-9a-f-]{36}\.\d{6})", email_port.messages[-1]["text"]).group(1)
+
+
+def test_reset_sets_password_revokes_sessions_and_token_is_single_use(env):
+    gateway, factory, email = env
+    user_id = mint(gateway)
+    with factory() as session:
+        service = IdentityService(session)
+        service.create_session(user_id=user_id, ttl_hours=1)
+        session.commit()
+    token = reset_token(gateway, email)
+    new_password = "a brand new passphrase"
+    assert gateway.confirm_password_reset(token=token, password=new_password) == str(user_id)
+    with factory() as session:
+        assert all(row.revoked_at is not None for row in session.scalars(select(UserSession)))
+    assert login(gateway, password=new_password).provider == "local"
+    with pytest.raises(AuthenticationRejected):
+        login(gateway)  # old password is gone
+    with pytest.raises(AuthenticationRejected):
+        gateway.confirm_password_reset(token=token, password="yet another passphrase")  # reused
+
+
+def test_reset_rejects_short_password_and_unknown_email_is_silent(env):
+    gateway, _, email = env
+    mint(gateway)
+    token = reset_token(gateway, email)
+    with pytest.raises(AuthenticationRejected):
+        gateway.confirm_password_reset(token=token, password="short")
+    gateway.request_password_reset(email="nobody@example.test")
+    assert len(email.messages) == 1  # nothing sent, nothing raised
+
+
+def test_codes_are_stored_only_as_hashes_and_expire(env):
+    gateway, factory, email = env
+    mint(gateway)
+    token = reset_token(gateway, email)
+    code = token.split(".")[1]
+    with factory() as session:
+        row = session.scalars(select(LocalAuthToken)).one()
+        assert row.purpose == "reset" and code not in row.code_hash and len(row.code_hash) == 64
+        row.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        session.commit()
+    with pytest.raises(AuthenticationRejected):
+        gateway.confirm_password_reset(token=token, password="a brand new passphrase")
+
+
+def test_attempt_cap_blocks_even_the_right_code_and_reissue_invalidates_the_old_one(env):
+    gateway, _, email = env
+    mint(gateway)
+    token = reset_token(gateway, email)
+    token_id, code = token.split(".")
+    wrong = f"{token_id}.{'000000' if code != '000000' else '111111'}"
+    for _ in range(5):
+        with pytest.raises(AuthenticationRejected):
+            gateway.confirm_password_reset(token=wrong, password="a brand new passphrase")
+    with pytest.raises(AuthenticationRejected):
+        gateway.confirm_password_reset(token=token, password="a brand new passphrase")
+    new_token = reset_token(gateway, email)  # re-issue resets attempts and replaces the code
+    if new_token != token:
+        with pytest.raises(AuthenticationRejected):
+            gateway.confirm_password_reset(token=token, password="a brand new passphrase")
+    assert gateway.confirm_password_reset(token=new_token, password="a brand new passphrase")
+
+
+def test_unverified_account_must_verify_with_a_one_time_code(env):
+    gateway, factory, email = env
+    user_id = mint(gateway, verified=False)
+    pending = login(gateway)
+    assert isinstance(pending, PendingEmailVerification)
+    code = re.search(r"é (\d{6})", email.messages[-1]["text"]).group(1)
+    with pytest.raises(AuthenticationRejected):
+        gateway.verify_email(token=pending.token, code="12345" if code != "12345" else "54321", ip_address=None, user_agent=None)
+    gateway.resend_verification(verification_id=pending.verification_id)
+    code = re.search(r"é (\d{6})", email.messages[-1]["text"]).group(1)
+    identity = gateway.verify_email(token=pending.token, code=code, ip_address=None, user_agent=None)
+    assert identity.provider == "local" and identity.subject == str(user_id)
+    with pytest.raises(AuthenticationRejected):
+        gateway.verify_email(token=pending.token, code=code, ip_address=None, user_agent=None)  # single use
+    assert login(gateway).subject == str(user_id)
+    with factory() as session:
+        assert session.scalar(select(AuthIdentity).where(AuthIdentity.provider == "local")) is not None
+
+
+def test_register_creates_no_password_and_answers_alike_for_existing_addresses(env):
+    gateway, factory, email = env
+    gateway.register_account(email="New@Example.Test", ip_address=None, user_agent=None)
+    mint(gateway, email="taken@example.test")
+    gateway.register_account(email="taken@example.test", ip_address=None, user_agent=None)
+    assert [m["recipient"] for m in email.messages] == ["new@example.test", "taken@example.test"]
+    with factory() as session:
+        assert session.scalar(select(LocalCredential).join(User).where(User.email == "new@example.test")).password_hash is None
+    with pytest.raises(AuthenticationRejected):
+        login(gateway, email="new@example.test")
+
+
+def test_secrets_are_never_logged_and_unconfigured_email_fails_closed(env, caplog):
+    gateway, factory, email = env
+    mint(gateway)
+    caplog.set_level(logging.DEBUG)
+    token = reset_token(gateway, email)
+    with pytest.raises(AuthenticationRejected):
+        login(gateway, password="wrong password!!")
+    assert PASSWORD not in caplog.text and token.split(".")[1] not in caplog.text and "wrong password" not in caplog.text
+    silent = LocalAuthGateway(session_factory=factory, email_delivery=None)
+    with pytest.raises(AuthenticationUnavailable):
+        silent.register_account(email="x@example.test", ip_address=None, user_agent=None)

@@ -9,7 +9,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Protocol
 
 from app.identity.auth import (
-    AuthenticationUnavailable,
     HostedAuthenticationRequired,
     VerifiedIdentity,
 )
@@ -42,20 +41,7 @@ class AuthGateway(Protocol):
     def revoke_provider_session(self, *, session_id: str) -> None: ...
 
 
-class _LocalAuthNotAvailable:
-    """Placeholder until the local gateway exists: the app boots, every auth call fails clearly."""
-
-    provider = "local"
-
-    def _unavailable(self, *args, **kwargs):
-        raise AuthenticationUnavailable("AUTH_PROVIDER=local ainda não disponível")
-
-    authorization_url = exchange_code = authenticate_password = register_account = _unavailable
-    verify_email = resend_verification = request_password_reset = confirm_password_reset = _unavailable
-    revoke_provider_session = _unavailable
-
-
-def build_auth_gateway(settings: Settings) -> AuthGateway:
+def build_auth_gateway(settings: Settings, *, session_factory=None, email_delivery=None) -> AuthGateway:
     if settings.auth_provider == "workos":
         if settings.environment.strip().lower() == "production":
             workos_key = settings.workos_api_key.get_secret_value().strip() if settings.workos_api_key else ""
@@ -71,5 +57,11 @@ def build_auth_gateway(settings: Settings) -> AuthGateway:
             redirect_uri=settings.workos_redirect_uri,
         )
     if settings.auth_provider == "local":
-        return _LocalAuthNotAvailable()  # T4 replaces this with LocalAuthGateway
+        if session_factory is None:
+            raise RuntimeError("AUTH_PROVIDER=local requires a database session factory")
+        from app.identity.local_gateway import LocalAuthGateway
+
+        return LocalAuthGateway(
+            session_factory=session_factory, email_delivery=email_delivery, app_url=settings.public_app_url or ""
+        )
     raise ValueError(f"unknown AUTH_PROVIDER: {settings.auth_provider!r}")
