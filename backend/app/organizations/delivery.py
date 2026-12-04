@@ -146,8 +146,8 @@ class LogEmailDelivery:
 
     The log is the operator's channel on a one-person self-hosted instance (verification and
     reset codes). In production (redact=True) it logs only the masked recipient and the subject:
-    never the body, a token, a link or a code. Settings refuses this provider in a cloud
-    production deployment; build_email_delivery warns loudly in any other production one.
+    never the body, a token, a link or a code. Settings refuses this provider in production
+    (any deployment mode); the redaction only guards a configuration that bypassed that validator.
     """
 
     def __init__(self, *, redact: bool = False):
@@ -179,10 +179,6 @@ def _is_local_host(host: str | None) -> bool:
 def warn_insecure_email_config(settings) -> None:
     """Boot-time warnings for e-mail settings that are legal but unsafe. Never raises."""
     try:
-        if settings.email_provider == "log" and _is_production(settings):
-            logger.error(
-                "EMAIL_PROVIDER=log in production: no e-mail is delivered (users never receive "
-                "verification/reset/invitation messages). Use EMAIL_PROVIDER=smtp or resend.")
         if (settings.email_provider == "smtp" and not settings.smtp_use_tls and settings.smtp_port != SMTPS_PORT
                 and not _is_local_host(settings.smtp_host)):
             logger.warning(

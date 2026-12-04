@@ -174,9 +174,9 @@ class Settings(BaseSettings):
             logging.getLogger("document_intelligence.config").warning(
                 "AUTH_PROVIDER=local with EMAIL_PROVIDER=resend but RESEND_API_KEY/INVITATION_FROM_EMAIL unset: "
                 "verification and reset e-mails will not be sent")
-        if (self.email_provider == "log" and self.deployment_mode == "cloud"
-                and self.environment.strip().lower() == "production"):
-            raise ValueError("EMAIL_PROVIDER=log is refused in a cloud production deployment")
+        if self.email_provider == "log" and self.environment.strip().lower() == "production":
+            raise ValueError("EMAIL_PROVIDER=log is refused in production (any DEPLOYMENT_MODE): use smtp or resend; "
+                             "log is for development and tests")
         return self
 
     workos_api_key: SecretStr | None = None

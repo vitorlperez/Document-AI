@@ -105,9 +105,15 @@ def test_log_provider_refused_in_cloud_production():
                       auth_proxy_secret="x" * 32, auth_trusted_proxy_cidrs="10.0.0.0/8")
 
 
-def test_log_provider_allowed_in_cloud_development_and_self_host_production():
+def test_log_provider_refused_in_self_host_production():
+    with pytest.raises(ValidationError, match="EMAIL_PROVIDER=log"):
+        make_settings(email_provider="log", deployment_mode="self_host", billing_provider="none", auth_provider="local",
+                      bootstrap_admin_email="a@example.com", secret_key="k" * 32, environment="production",
+                      auth_proxy_secret="x" * 32, auth_trusted_proxy_cidrs="10.0.0.0/8")
+
+
+def test_log_provider_allowed_outside_production():
     make_settings(email_provider="log", deployment_mode="cloud", environment="development")
-    make_settings(email_provider="log", deployment_mode="self_host", billing_provider="none", auth_provider="local", bootstrap_admin_email="a@example.com", secret_key="k" * 32, environment="production", auth_proxy_secret="x" * 32, auth_trusted_proxy_cidrs="10.0.0.0/8")
 
 
 def _invite(delivery):
@@ -216,15 +222,12 @@ SELF_HOST = {"deployment_mode": "self_host", "billing_provider": "none", "auth_p
 SECRET_LINK = "https://app.example.com/reset?token=SEKRET-TOKEN-987654"
 
 
-def test_log_provider_in_production_warns_loudly_at_boot(caplog):
-    settings = make_settings(email_provider="log", **SELF_HOST, **PROD)
-    with caplog.at_level(logging.WARNING):
-        build_email_delivery(settings)
-    assert any(r.levelno >= logging.ERROR and "EMAIL_PROVIDER=log" in r.getMessage() for r in caplog.records)
-
-
-def test_log_provider_in_production_never_logs_body_token_or_full_recipient(caplog):
-    delivery = build_email_delivery(make_settings(email_provider="log", **SELF_HOST, **PROD))
+def test_log_provider_forced_in_production_never_logs_body_token_or_full_recipient(caplog):
+    # Settings refuses log in production; if someone bypasses it (model_construct), the adapter still redacts.
+    forced = make_settings(email_provider="smtp", smtp_host="h", invitation_from_email="f@x.com", **SELF_HOST, **PROD)
+    forced = forced.model_copy(update={"email_provider": "log"})
+    delivery = build_email_delivery(forced)
+    assert isinstance(delivery, LogEmailDelivery) and delivery.redact is True
     with caplog.at_level(logging.DEBUG):
         assert delivery.send_email(recipient="maria.silva@example.com", subject="Redefinir senha",
                                    html=f'<a href="{SECRET_LINK}">ir</a>', text=f"Código 123456 {SECRET_LINK}") is True
