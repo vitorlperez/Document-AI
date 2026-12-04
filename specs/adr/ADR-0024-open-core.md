@@ -10,7 +10,7 @@
 
 | # | Decisão |
 |---|---|
-| U1 | Núcleo em **AGPL-3.0 + CLA**. A troca efetiva do `LICENSE` só acontece na T15, **após parecer jurídico** ⚖️; até lá o repositório segue MIT. |
+| U1 | Núcleo em **AGPL-3.0 + CLA**. A troca efetiva do `LICENSE` só acontece na etapa de troca do `LICENSE` (antes do lançamento do repositório novo), **após parecer jurídico** ⚖️; até lá o repositório atual segue MIT e privado. |
 | U2 | **CLA** (não DCO) para contribuições externas, com licença ampla ao titular. ⚖️ |
 | U3 | **Sem teto de usuários** no Community. |
 | U4 | **OIDC, SAML/SCIM, SharePoint e painel/exportação de auditoria** ficam em `ee/`. |
@@ -18,13 +18,13 @@
 | U6 | Preço da licença empresarial **a definir**. |
 | U7 | **Registrar a marca** "Arquivio" (ação humana, INPI). ⚖️ |
 
-**Lançamento open source:** num **repositório novo com histórico limpo**, a partir do commit de corte **e35f52ed**. Os commits anteriores não são publicados no repositório novo.
+**Lançamento open source:** num **repositório novo com histórico limpo**, a partir do commit de corte **e35f52ed**. O histórico anterior ao corte não é publicado no repositório novo. O repositório novo já nasce com `LICENSE` AGPL-3.0, depois do parecer jurídico.
 
 ---
 
-## Decisão recomendada (5 linhas)
+## Decisão (resumo)
 
-1. **Licença:** núcleo em **AGPL-3.0** a partir do commit de corte (o que já saiu em MIT continua MIT); código pago em `backend/ee/` sob **licença comercial própria**; **CLA** para contribuições externas. ⚖️
+1. **Licença:** núcleo em **AGPL-3.0** no lançamento do repositório novo, condicionado à troca do `LICENSE` e ao parecer jurídico (qualquer cópia já distribuída sob MIT continua MIT); código pago em `backend/ee/` sob **licença comercial própria**; **CLA** para contribuições externas. ⚖️
 2. **Fronteira:** o núcleo é tudo que faz o produto funcionar para uma pessoa ou um time (ingestão, RAG, Espaços, conectores comuns, MCP, API pública, auth local). `ee/` é o que só empresa com time precisa (SSO OIDC/SAML, SCIM, painel e exportação de auditoria, SharePoint, licença por usuário ativo).
 3. **Self-host sem Stripe/WorkOS:** `DEPLOYMENT_MODE=self_host` + `AUTH_PROVIDER=local`. O billing já desliga com `BILLING_PROVIDER=none` (backend/app/billing/provider.py:143-155). Faltam uma porta de auth e um ramo no resolvedor para a org não expirar sem trial.
 4. **Licença empresarial:** chave **Ed25519 assinada offline**, verificada no boot e no resolvedor de entitlements, por **usuário ativo por instância**, sem phone-home. Depois do vencimento há 30 dias de carência e então as features `ee` desligam. Os dados nunca são bloqueados.
@@ -34,8 +34,8 @@
 
 ## Contexto (o código hoje)
 
-- Repo **público** (`gh repo view` → `"visibility":"PUBLIC"`), MIT desde e35f52ed (2026-11-13), titular "Vitor Perez" (LICENSE:3). Autores: 536 commits "vitor perez", 6 "Claude" (`git log --format=%an`). Não há `ee/` nem CLA.
-- O billing já é agnóstico e desligável: Protocol `BillingProvider` (backend/app/billing/provider.py:101), `NoBillingProvider` (provider.py:118), `build_provider` importa Stripe só com `name=="stripe"` (provider.py:143-155; import tardio em stripe_provider.py:154). O padrão é `billing_provider="none"` (backend/app/core/config.py:56) → 501 `billing_not_configured` (backend/app/api/billing.py:147, 227).
+- Repo hoje **privado** (`gh repo view --json visibility` → `PRIVATE`), MIT desde e35f52ed (2026-11-13), titular "Vitor Perez" (LICENSE:3). Autores: 536 commits "vitor perez", 6 "Claude" (`git log --format=%an`). Não há `ee/` nem CLA.
+- O billing já é agnóstico e desligável: Protocol `BillingProvider` (backend/app/billing/provider.py:101), `NoBillingProvider` (provider.py:118), `build_provider` importa Stripe só com `name=="stripe"` (provider.py:143-155; import tardio em stripe_provider.py:154). O padrão é `billing_provider="none"` (backend/app/core/config.py:56) → 501 `billing_not_configured` (backend/app/entitlements/errors.py:37; rotas afetadas em backend/app/api/billing.py).
 - O auth está **acoplado ao WorkOS**: import de topo `from workos import WorkOSClient` (backend/app/identity/auth.py:13-14), classe `WorkOSAuthKitGateway` (identity/auth.py:77) instanciada direto em `create_app` (backend/app/main.py:50, 144-148). Não há Protocol. As rotas chamam `request.app.state.auth_gateway.*` (backend/app/api/auth.py:216, 303, 380). O modelo de identidade já aceita vários provedores: `AuthIdentity.provider` (backend/app/identity/models.py:22), índice único `(provider, provider_subject)` (models.py:27). As sessões são opacas e locais (identity/auth.py:261).
 - MCP: `resolve(subject)` fixa `AuthIdentity.provider == "workos"` (backend/app/mcp_server/auth.py:74); já existe modo chave estática de org (config.py:186).
 - E-mail: portas `InvitationDeliveryPort`/`EmailDeliveryPort` (backend/app/organizations/delivery.py:17, 49), só com adaptador Resend (delivery.py:21, 53; main.py:149).
@@ -48,7 +48,9 @@
 
 ## Licença: 3 opções
 
-| | **A. AGPL-3.0 + `ee/` comercial + CLA** (recomendada) | **B. FSL-1.1-ALv2 + `ee/` comercial** | **C. Manter MIT + `ee/` comercial** |
+Legenda das referências: [F] fonte primária, [S] fonte secundária.
+
+| | **A. AGPL-3.0 + `ee/` comercial + CLA** (escolhida, U1) | **B. FSL-1.1-ALv2 + `ee/` comercial** | **C. Manter MIT + `ee/` comercial** |
 |---|---|---|---|
 | Referência | Cal.com [F] | Sentry [F fsl.software] | PostHog/Onyx/Mattermost [S] |
 | Self-host grátis | Sim, inclusive uso interno de empresa | Sim, se não concorrer | Sim, sem restrição |
@@ -60,11 +62,10 @@
 
 **Variante registrada, não recomendada:** licença *source-available* com cláusula "não contornar a chave" (estilo ELv2) ou "uso interno até N usuários" (estilo n8n SUL). É a única forma de cobrar juridicamente pelo **uso por time** sem depender de features `ee`. Em troca, deixa de ser núcleo aberto e não é OSI. ⚖️
 
-**Efeito do MIT já publicado (e35f52ed, repo público):**
-- Quem obteve aquela versão mantém os direitos MIT **para sempre sobre ela** (pode forkar, hospedar, revender). Não dá para revogar; só as versões novas mudam de licença. ⚖️ (o dossiê não tem fonte primária, item 6)
-- Os commits anteriores a e35f52ed ficaram públicos sem LICENSE, ou seja, em tese com todos os direitos reservados. ⚖️
+**Efeito do MIT atual (e35f52ed):**
+- Quem obteve uma cópia sob MIT mantém os direitos MIT **para sempre sobre aquela versão** (pode forkar, hospedar, revender). Não dá para revogar; só as versões novas mudam de licença. Como o repositório atual é privado, isso vale só para quem recebeu cópia. ⚖️ (sem fonte primária; confirmar no parecer jurídico)
 - Os 6 commits de autoria "Claude" e os co-authored levantam a questão da titularidade de código gerado por IA. ⚖️
-- Mitigação: marcar o corte (`git tag mit-final e35f52ed`, push só com OK), anunciar no README e concentrar o valor novo depois do corte (self-host empacotado, auth local, SSO, auditoria, licença). O fork MIT de hoje não tem nada disso.
+- Mitigação: o repositório atual fica privado e não publicado até a troca do `LICENSE`; o repositório novo já nasce com AGPL no `LICENSE`. Marcar o último commit MIT, anterior à troca do `LICENSE` (`git tag mit-final <commit>`, push só com OK), e concentrar o valor novo depois dele (self-host empacotado, auth local, SSO, auditoria, licença). Nada disso sai sob MIT, porque esses commits não são publicados.
 - Marca: registrar "Arquivio" no INPI e publicar uma política de marca (fork não usa nome nem logo). Nenhuma licença dá essa proteção. ⚖️
 
 ---
@@ -99,7 +100,7 @@ Regra: o **núcleo** funciona completo para uma pessoa ou um time pequeno. **ee*
 | UI de plano/checkout | cloud (oculto em self-host) | frontend/app/product/plan-ui.tsx, plan-model.ts | Sem billing, não há o que mostrar |
 | E-mail: Resend; SMTP/log | Resend = cloud; SMTP/log = núcleo | backend/app/organizations/delivery.py:21, 53 | O self-host usa SMTP próprio ou nenhum |
 
-`ee/` fica **no mesmo repo** (`backend/ee/`, pacote Python separado com LICENSE próprio), como Cal.com e PostHog. O núcleo nunca importa `ee` direto: `app/core/edition.py` tenta `import ee` e registra os ganchos. A alternativa (repo privado) é a decisão U5.
+`ee/` fica **no mesmo repo** (`backend/ee/`, pacote Python separado com LICENSE próprio), como Cal.com e PostHog. O núcleo nunca importa `ee` direto: `app/core/edition.py` tenta `import ee` e registra os ganchos. A alternativa (repo privado) foi descartada na U5.
 
 ---
 
@@ -171,7 +172,7 @@ payload = {"v":1,"license_id":"lic_…","customer":"<razão social>","issued_at"
 ```
 - Assinatura **Ed25519** com `cryptography`, que já é dependência (backend/pyproject.toml:9). A chave pública fica embutida em `backend/ee/license/public_keys.py` (lista, para rotação; `kid` entra na v2). A chave privada **nunca** vai para o repo: fica no cofre do usuário e é lida de arquivo local por `backend/ee/scripts/sign_license.py`.
 - Entrada: `ENTERPRISE_LICENSE` (env), arquivo montado ou colagem na UI de admin (`instance_settings`, tabela de 1 linha).
-- **Unidade:** usuário ativo por instância, isto é, usuário com ao menos 1 membership ativa e não desativado (modelo "activated user" do Mattermost [S]). Não se cobra por documento .
+- **Unidade:** usuário ativo por instância, isto é, usuário com ao menos 1 membership ativa e não desativado (modelo "activated user" do Mattermost [S]). Não se cobra por documento.
 - **Onde verificar:**
   1. Boot: `app/core/edition.py::load_edition(settings)` é chamado em `create_app` (backend/app/main.py:130) e grava `app.state.edition = EditionInfo(mode, license | None, error | None)`. Licença inválida não derruba o boot: o erro vai para o log e a instância roda como community.
   2. Por request: `resolve_entitlement` (backend/app/entitlements/resolver.py:166) monta o plano `enterprise` a partir da licença, aproveitando o cache por sessão que já existe (resolver.py:236-248).
@@ -193,23 +194,21 @@ payload = {"v":1,"license_id":"lic_…","customer":"<razão social>","issued_at"
 
 ---
 
----
-
-## Riscos e pendências
+## Consequências, riscos e pendências
 
 **Decisões U1–U7:** tomadas (ver "Decisões do usuário"). Restam as ações e os riscos abaixo.
 
 **Ações pendentes (humanas)**
-- **Parecer jurídico ⚖️** sobre a troca MIT → AGPL-3.0, o texto do CLA e a licença comercial de `ee/`, antes da T15 (troca efetiva do `LICENSE`).
+- **Parecer jurídico ⚖️** sobre a troca MIT → AGPL-3.0, o texto do CLA e a licença comercial de `ee/`, antes da troca efetiva do `LICENSE` e do lançamento do repositório novo.
 - **Registro da marca (U7):** INPI e política de marca.
 - **Preço (U6):** definir valor, moeda (BRL e/ou USD), mínimo e NFS-e da licença (mesma questão do ADR-0023 S12).
 
 **Riscos abertos**
-- **MIT já público (e35f52ed):** a versão de hoje é forkável e hospedável para sempre. A mitigação é o valor novo depois do corte e a marca. ⚖️
-- **Possíveis dados reais no histórico público:** a mensagem de e35f52ed diz "replace real profile data with synthetic fixtures". Se havia dados reais, eles seguem nos commits anteriores do repositório atual, que é público. O conteúdo não foi verificado. O repositório novo com histórico limpo evita propagar isso, mas **não remove** o que já está público; avaliar a reescrita ou a retirada do histórico atual (LGPD). A decisão independe deste ADR. ⚖️
+- **MIT em e35f52ed:** quem receber uma cópia sob MIT a mantém para sempre. A mitigação é manter o repositório atual privado até a troca do `LICENSE`, concentrar o valor novo depois do corte e a marca. ⚖️
+- **Histórico:** o lançamento usa repositório novo com histórico limpo a partir do corte; o histórico anterior não é publicado.
 - **Autoria de IA** (6 commits "Claude" + co-authored): titularidade para relicenciar. ⚖️
 - **A AGPL afasta parte das empresas grandes**, justamente as compradoras. Mitigação: a licença comercial de `ee/` pode incluir dual license do núcleo.
-- **O auth local é uma superfície de segurança nova** (senha, reset, força bruta). Reusar `_limit_auth` (backend/app/api/auth.py:215) e o rate limiter Redis (main.py:143), com revisão de segurança dedicada na fatia de auth local.
+- **O auth local é uma superfície de segurança nova** (senha, reset, força bruta). Reusar `_limit_auth` (backend/app/api/auth.py:215) e o rate limiter Redis (main.py:143), com revisão de segurança dedicada na entrega do auth local.
 - **Railway:** os padrões novos mantêm cloud/workos/resend. O risco está na separação do extra `[cloud]`: se o Dockerfile de produção esquecer `EXTRAS=cloud`, a API sobe sem WorkOS. Acrescentar `python -c "import workos, stripe"` como checagem da imagem de produção.
 - **Suporte a self-host** pesa para um time de uma pessoa: declarar community sem suporte (modelo PostHog).
 - **Conectores em self-host:** cada operador precisa criar os próprios apps OAuth. O escopo restrito do Drive (ADR-0017) exige verificação do Google para quem hospedar. Documentar, não resolver.
