@@ -1,6 +1,5 @@
 """ADR-0024 M1: in self_host nothing creates an Organization/Membership outside the invitation gate."""
 
-import re
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -9,11 +8,33 @@ from sqlalchemy import func, select
 
 from app.core.scoping import OrganizationScope
 from app.identity.models import User
-from app.organizations.models import Membership, MembershipInvitation, MembershipRole, Organization, PlatformStaff
+from app.organizations.models import (
+    Membership,
+    MembershipInvitation,
+    MembershipRole,
+    Organization,
+    PlatformStaff,
+)
 from app.organizations.service import OrganizationService
-from tests.api.test_self_host_bootstrap import ADMIN, PASSWORD, _signup, cloud, self_host  # noqa: F401
+from tests.api.test_self_host_bootstrap import ADMIN, SELF_HOST, _client, _signup
 
 GUEST = "guest@example.com"
+
+
+@pytest.fixture()
+def self_host(monkeypatch):
+    app, factory, email, engine = _client(monkeypatch, **SELF_HOST)
+    with TestClient(app) as client:
+        yield client, factory, email
+    engine.dispose()
+
+
+@pytest.fixture()
+def cloud(monkeypatch):
+    app, factory, email, engine = _client(monkeypatch)
+    with TestClient(app) as client:
+        yield client, factory, email
+    engine.dispose()
 
 
 def _org_with_invitation(factory, address):

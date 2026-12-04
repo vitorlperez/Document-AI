@@ -13,7 +13,13 @@ from app.core.config import Settings, get_settings
 from app.core.scoping import OrganizationScope
 from app.entitlements import service as entitlement_guards
 from app.identity.models import User
-from app.organizations.models import Membership, MembershipInvitation, MembershipRole, Organization, PlatformStaff
+from app.organizations.models import (
+    Membership,
+    MembershipInvitation,
+    MembershipRole,
+    Organization,
+    PlatformStaff,
+)
 from app.spaces import enrollment
 from app.spaces.models import SPACE_ROLE_MANAGER, Space, SpaceMember
 

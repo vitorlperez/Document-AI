@@ -39,7 +39,12 @@ from app.identity.verification_context import (
 )
 from app.organizations.delivery import InvitationDeliveryPort
 from app.organizations.models import Membership, MembershipInvitation, MembershipRole
-from app.organizations.service import InvitationInvalid, InvitationNotAllowed, OrganizationService, SelfHostGateClosed
+from app.organizations.service import (
+    InvitationInvalid,
+    InvitationNotAllowed,
+    OrganizationService,
+    SelfHostGateClosed,
+)
 from app.organizations.staff_access import PlatformStaffAccessService
 
 
