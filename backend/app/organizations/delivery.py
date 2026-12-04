@@ -69,7 +69,7 @@ class ResendEmailDelivery:
 
     def send_email(self, *, recipient: str, subject: str, html: str, text: str | None = None) -> bool:
         if not self.api_key or not self.from_email:
-            logger.info("e-mail delivery not configured; skipping notification e-mail")
+            logger.warning("e-mail delivery not configured; skipping notification e-mail")
             return False
         resend.api_key = self.api_key
         try:
@@ -87,6 +87,7 @@ class ResendEmailDelivery:
 
 
 SMTP_TIMEOUT_SECONDS = 15
+SMTPS_PORT = 465
 
 
 class SmtpEmailDelivery:
@@ -108,7 +109,7 @@ class SmtpEmailDelivery:
 
     def send_email(self, *, recipient: str, subject: str, html: str, text: str | None = None) -> bool:
         if not self.host or not self.from_email:
-            logger.info("smtp e-mail delivery not configured; skipping e-mail")
+            logger.warning("smtp e-mail delivery not configured; skipping e-mail")
             return False
         message = EmailMessage()
         message["From"] = self.from_email
@@ -117,8 +118,13 @@ class SmtpEmailDelivery:
         message.set_content(text if text is not None else "Esta mensagem requer um cliente de e-mail com suporte a HTML.")
         message.add_alternative(html, subtype="html")
         try:
-            with smtplib.SMTP(self.host, self.port, timeout=self.timeout) as client:
-                if self.use_tls:
+            if self.port == SMTPS_PORT:  # implicit TLS: the server speaks TLS from the first byte
+                connection = smtplib.SMTP_SSL(self.host, self.port, timeout=self.timeout,
+                                              context=ssl.create_default_context())
+            else:
+                connection = smtplib.SMTP(self.host, self.port, timeout=self.timeout)
+            with connection as client:
+                if self.use_tls and self.port != SMTPS_PORT:
                     client.starttls(context=ssl.create_default_context())
                 if self.username:
                     client.login(self.username, self.password or "")

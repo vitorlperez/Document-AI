@@ -51,4 +51,5 @@ def test_self_host_local_without_billing_is_ok():
 def test_smtp_requires_host():
     with pytest.raises(ValidationError, match="SMTP_HOST"):
         make(email_provider="smtp")
-    assert make(email_provider="smtp", smtp_host="mail.example.com").smtp_port == 587
+    assert make(email_provider="smtp", smtp_host="mail.example.com",
+                invitation_from_email="no-reply@example.com").smtp_port == 587

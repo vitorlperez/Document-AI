@@ -93,10 +93,10 @@ def test_factory_picks_adapter_by_provider():
     assert isinstance(build_email_delivery(make_settings(email_provider="log", environment="development")), LogEmailDelivery)
     adapter = build_email_delivery(make_settings(email_provider="smtp", smtp_host="h", smtp_port=25,
                                             smtp_username="u", smtp_password=SecretStr("p"),
-                                            smtp_use_tls=False, invitation_from_email="f@x.com"))
+                                            smtp_use_tls=True, invitation_from_email="f@x.com"))
     assert isinstance(adapter, SmtpEmailDelivery)
     assert (adapter.host, adapter.port, adapter.username, adapter.password, adapter.use_tls, adapter.from_email) == (
-        "h", 25, "u", "p", False, "f@x.com")
+        "h", 25, "u", "p", True, "f@x.com")
 
 
 def test_log_provider_refused_in_cloud_production():
@@ -149,9 +149,8 @@ def test_invitation_failure_raises_unavailable(caplog):
 
 
 def test_invitation_unconfigured_smtp_raises_unavailable():
-    adapter = build_invitation_delivery(make_settings(email_provider="smtp", smtp_host="h"))  # no sender
     with pytest.raises(InvitationDeliveryUnavailable):
-        _invite(adapter)
+        _invite(EmailInvitationDelivery(smtp(host=None)))
 
 
 def test_invitation_port_exception_raises_unavailable():
@@ -159,3 +158,51 @@ def test_invitation_port_exception_raises_unavailable():
     failing.send_email.side_effect = RuntimeError("boom")
     with pytest.raises(InvitationDeliveryUnavailable):
         _invite(EmailInvitationDelivery(failing))
+
+
+def test_smtp_provider_requires_sender():
+    with pytest.raises(ValidationError, match="INVITATION_FROM_EMAIL"):
+        make_settings(email_provider="smtp", smtp_host="h")
+
+
+def test_smtp_login_without_tls_is_refused():
+    with pytest.raises(ValidationError, match="clear text"):
+        make_settings(email_provider="smtp", smtp_host="h", invitation_from_email="f@x.com",
+                      smtp_username="u", smtp_use_tls=False)
+
+
+def test_smtp_port_465_uses_implicit_tls():
+    client = fake_client()
+    with patch("app.organizations.delivery.smtplib.SMTP_SSL", return_value=client) as factory, \
+            patch("app.organizations.delivery.smtplib.SMTP") as plain:
+        assert send(smtp(port=465)) is True
+    assert factory.call_args.args == ("smtp.local", 465)
+    plain.assert_not_called()
+    client.starttls.assert_not_called()
+    client.login.assert_called_once()
+
+
+def test_skip_for_missing_configuration_is_a_warning(caplog):
+    with caplog.at_level(logging.INFO):
+        assert send(smtp(host=None)) is False
+        assert ResendEmailDelivery(api_key=None, from_email=None).send_email(
+            recipient="a@b.com", subject="s", html="h") is False
+    assert [r.levelno for r in caplog.records] == [logging.WARNING, logging.WARNING]
+
+
+def test_local_auth_without_resend_configuration_warns_at_load():
+    # "document_intelligence" stops propagating once the app is configured: attach a handler directly.
+    messages = []
+
+    class Collect(logging.Handler):
+        def emit(self, record):
+            messages.append(record.getMessage())
+
+    handler = Collect(level=logging.WARNING)
+    logger = logging.getLogger("document_intelligence.config")
+    logger.addHandler(handler)
+    try:
+        make_settings(auth_provider="local")
+    finally:
+        logger.removeHandler(handler)
+    assert any("will not be sent" in message for message in messages)

@@ -152,6 +152,17 @@ class Settings(BaseSettings):
             raise ValueError("DEPLOYMENT_MODE=self_host requires BILLING_PROVIDER=none")
         if self.email_provider == "smtp" and not (self.smtp_host or "").strip():
             raise ValueError("EMAIL_PROVIDER=smtp requires SMTP_HOST")
+        if self.email_provider == "smtp" and not (self.invitation_from_email or "").strip():
+            # The sender of every e-mail adapter is INVITATION_FROM_EMAIL; without it each send is skipped.
+            raise ValueError("EMAIL_PROVIDER=smtp requires INVITATION_FROM_EMAIL (the sender address)")
+        if self.email_provider == "smtp" and (self.smtp_username or "").strip() and not self.smtp_use_tls \
+                and self.smtp_port != 465:
+            raise ValueError("SMTP_USERNAME without SMTP_USE_TLS would send the SMTP password in clear text")
+        if self.auth_provider == "local" and self.email_provider == "resend" and not (
+                self.resend_api_key and (self.invitation_from_email or "").strip()):
+            logging.getLogger("document_intelligence.config").warning(
+                "AUTH_PROVIDER=local with EMAIL_PROVIDER=resend but RESEND_API_KEY/INVITATION_FROM_EMAIL unset: "
+                "verification and reset e-mails will not be sent")
         if (self.email_provider == "log" and self.deployment_mode == "cloud"
                 and self.environment.strip().lower() == "production"):
             raise ValueError("EMAIL_PROVIDER=log is refused in a cloud production deployment")
