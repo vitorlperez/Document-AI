@@ -120,9 +120,12 @@ class OrganizationService:
         self, *, scope: OrganizationScope, user_id: UUID, role: MembershipRole, actor_user_id: UUID | None = None,
         settings: Settings | None = None,
     ) -> Membership:
-        target = self.session.get(User, user_id)
-        if target is not None:
-            require_self_host_gate(self.session, target, settings or get_settings())
+        gate_settings = settings or get_settings()
+        if gate_settings.deployment_mode == "self_host":
+            target = self.session.get(User, user_id)
+            if target is None:
+                raise SelfHostGateClosed("self-host instance is invitation-only")
+            require_self_host_gate(self.session, target, gate_settings)
         entitlement_guards.require_seat_available(self.session, scope.organization_id)
         membership = Membership(organization_id=scope.organization_id, user_id=user_id, role=role, is_active=True)
         self.session.add(membership)
