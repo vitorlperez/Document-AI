@@ -10,7 +10,7 @@
 
 | # | Decisão |
 |---|---|
-| U1 | Núcleo em **AGPL-3.0 + CLA**. A troca efetiva do `LICENSE` só acontece na etapa de troca do `LICENSE` (antes do lançamento do repositório novo), **após parecer jurídico** ⚖️; até lá o repositório atual segue MIT e privado. |
+| U1 | Núcleo em **AGPL-3.0 + CLA**. A troca do `LICENSE` acontece antes do lançamento do repositório novo, **após parecer jurídico** ⚖️; até lá o repositório atual segue MIT. |
 | U2 | **CLA** (não DCO) para contribuições externas, com licença ampla ao titular. ⚖️ |
 | U3 | **Sem teto de usuários** no Community. |
 | U4 | **OIDC, SAML/SCIM, SharePoint e painel/exportação de auditoria** ficam em `ee/`. |
@@ -18,7 +18,11 @@
 | U6 | Preço da licença empresarial **a definir**. |
 | U7 | **Registrar a marca** "Arquivio" (ação humana, INPI). ⚖️ |
 
-**Lançamento open source:** num **repositório novo com histórico limpo**, a partir do commit de corte **e35f52ed**. O histórico anterior ao corte não é publicado no repositório novo. O repositório novo já nasce com `LICENSE` AGPL-3.0, depois do parecer jurídico.
+**Sequência de licença e lançamento** (termos fixos: **commit de corte** = e35f52ed, o último estado MIT; **troca do `LICENSE`** = a fronteira MIT/AGPL):
+
+1. O repositório atual é **privado e segue MIT**. Ele nunca é publicado; só o repositório novo é.
+2. O repositório novo, com histórico limpo, só é publicado **depois da troca do `LICENSE`** (AGPL-3.0 + CLA, após o parecer jurídico). Ele nasce de **um único commit inicial** (snapshot da árvore já com `LICENSE` AGPL-3.0), sem nenhum commit com `LICENSE` MIT e sem o histórico anterior. Portanto nada do valor novo (auth local, self-host, `ee/`) sai publicado sob MIT.
+3. A tag `mit-final` apenas marca o commit de corte e35f52ed no repositório privado. Ela não implica publicação.
 
 ---
 
@@ -65,7 +69,7 @@ Legenda das referências: [F] fonte primária, [S] fonte secundária.
 **Efeito do MIT atual (e35f52ed):**
 - Quem obteve uma cópia sob MIT mantém os direitos MIT **para sempre sobre aquela versão** (pode forkar, hospedar, revender). Não dá para revogar; só as versões novas mudam de licença. Como o repositório atual é privado, isso vale só para quem recebeu cópia. ⚖️ (sem fonte primária; confirmar no parecer jurídico)
 - Os 6 commits de autoria "Claude" e os co-authored levantam a questão da titularidade de código gerado por IA. ⚖️
-- Mitigação: o repositório atual fica privado e não publicado até a troca do `LICENSE`; o repositório novo já nasce com AGPL no `LICENSE`. Marcar o último commit MIT, anterior à troca do `LICENSE` (`git tag mit-final <commit>`, push só com OK), e concentrar o valor novo depois dele (self-host empacotado, auth local, SSO, auditoria, licença). Nada disso sai sob MIT, porque esses commits não são publicados.
+- Mitigação: o repositório atual continua privado; só o repositório novo é publicado, depois da troca do `LICENSE`, a partir de um único commit inicial já com AGPL (sem commit MIT e sem histórico anterior). Marcar o commit de corte (`git tag mit-final e35f52ed`, só no repositório privado; push só com OK): a tag marca o último estado MIT e não implica publicação. O valor novo (self-host empacotado, auth local, SSO, auditoria, licença) nunca é publicado sob MIT.
 - Marca: registrar "Arquivio" no INPI e publicar uma política de marca (fork não usa nome nem logo). Nenhuma licença dá essa proteção. ⚖️
 
 ---
@@ -200,12 +204,13 @@ payload = {"v":1,"license_id":"lic_…","customer":"<razão social>","issued_at"
 
 **Ações pendentes (humanas)**
 - **Parecer jurídico ⚖️** sobre a troca MIT → AGPL-3.0, o texto do CLA e a licença comercial de `ee/`, antes da troca efetiva do `LICENSE` e do lançamento do repositório novo.
+- **Confirmar que o repositório atual nunca foi público** (o `gh` só mostra o estado de hoje) e quem já recebeu cópia, e registrar em canal privado o risco de dados reais no histórico antigo. Se já foi público, a premissa "MIT vale só para quem recebeu cópia" cai.
 - **Registro da marca (U7):** INPI e política de marca.
 - **Preço (U6):** definir valor, moeda (BRL e/ou USD), mínimo e NFS-e da licença (mesma questão do ADR-0023 S12).
 
 **Riscos abertos**
-- **MIT em e35f52ed:** quem receber uma cópia sob MIT a mantém para sempre. A mitigação é manter o repositório atual privado até a troca do `LICENSE`, concentrar o valor novo depois do corte e a marca. ⚖️
-- **Histórico:** o lançamento usa repositório novo com histórico limpo a partir do corte; o histórico anterior não é publicado.
+- **MIT em e35f52ed:** quem receber uma cópia sob MIT a mantém para sempre. A mitigação é manter o repositório atual privado e publicar só o repositório novo, depois da troca do `LICENSE`, de um commit inicial já com AGPL; mais a marca. ⚖️
+- **Histórico:** o repositório novo nasce de um único commit inicial; nem o commit de corte nem o histórico anterior são publicados.
 - **Autoria de IA** (6 commits "Claude" + co-authored): titularidade para relicenciar. ⚖️
 - **A AGPL afasta parte das empresas grandes**, justamente as compradoras. Mitigação: a licença comercial de `ee/` pode incluir dual license do núcleo.
 - **O auth local é uma superfície de segurança nova** (senha, reset, força bruta). Reusar `_limit_auth` (backend/app/api/auth.py:215) e o rate limiter Redis (main.py:143), com revisão de segurança dedicada na entrega do auth local.
