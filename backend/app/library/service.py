@@ -674,11 +674,6 @@ class LibraryService(CatalogProjection):
         self.session.execute(stale)
         self.session.flush()
 
-    def search_names(
-        self, *, scope: OrganizationScope, user_id: UUID, query: str, limit: int = SEARCH_RESULT_LIMIT
-    ) -> list[LibraryNode]:
-        return self.search_page(scope=scope, user_id=user_id, query=query, page=1, page_size=limit).items
-
     def search_page(
         self, *, scope: OrganizationScope, user_id: UUID, query: str, page: int, page_size: int,
         access: SpaceAccess | None = None,

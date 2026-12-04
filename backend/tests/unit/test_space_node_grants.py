@@ -66,8 +66,8 @@ def test_sibling_not_granted_is_denied_like_a_node_that_does_not_exist(session):
         service.locate(scope=tree.scope, user_id=user, node_id=tree.node["balanco"])
     with pytest.raises(SyncAccessDenied):
         service.locate(scope=tree.scope, user_id=user, document_id=tree.doc["solto"])
-    assert not any(node.name == "balanco.pdf" for node in service.search_names(
-        scope=tree.scope, user_id=user, query="balanco"))
+    assert not any(node.name == "balanco.pdf" for node in service.search_page(
+        scope=tree.scope, user_id=user, query="balanco", page=1, page_size=50).items)
 
 
 def test_person_outside_the_space_sees_nothing_of_the_granted_folder(session):
@@ -78,7 +78,7 @@ def test_person_outside_the_space_sees_nothing_of_the_granted_folder(session):
         user = tree.world.users[who]
         with pytest.raises(SyncAccessDenied):
             service.children(scope=tree.scope, user_id=user, parent_id=tree.y2026, page=1, page_size=50)
-        assert not service.search_names(scope=tree.scope, user_id=user, query="2026") or who == "eva"
+        assert not service.search_page(scope=tree.scope, user_id=user, query="2026", page=1, page_size=50).items or who == "eva"
         assert service.indexed_documents_under(
             scope=tree.scope, user_id=user, node_id=tree.contratos) == [] if who == "daniel" else True
 

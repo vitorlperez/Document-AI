@@ -326,41 +326,6 @@ class IngestionService:
         record_sync(self.session, job, _folder, user_id, documents=[document])
         return job
 
-    def request_documents_reprocess(
-        self,
-        *,
-        scope: OrganizationScope,
-        user_id: UUID,
-        workspace_folder_id: UUID,
-        document_ids: list[UUID],
-    ) -> ProcessingJob:
-        """Mark several documents of one workspace stale and queue a single sync."""
-        managed = [
-            self._managed_document(
-                scope=scope, user_id=user_id, workspace_folder_id=workspace_folder_id, document_id=document_id
-            )
-            for document_id in document_ids
-        ]
-        self._require_no_active_job(scope=scope, workspace_folder_id=workspace_folder_id)
-        for document, _folder in managed:
-            document.content_hash = ""
-            self.session.add(
-                AuditLog(
-                    organization_id=scope.organization_id,
-                    actor_user_id=user_id,
-                    action="document_index.reprocess_requested",
-                    target_type="document",
-                    target_id=document.id,
-                )
-            )
-        self.session.flush()
-        job = self.enqueue(scope=scope, user_id=user_id, workspace_folder_id=workspace_folder_id,
-                            record_history=False)
-        from app.library.manual_sync import record_sync
-        record_sync(self.session, job, self._folder_for_job(job), user_id,
-                    documents=[document for document, _folder in managed])
-        return job
-
     def remove_workspace(
         self, *, scope: OrganizationScope, user_id: UUID, workspace_folder_id: UUID
     ) -> RemovedWorkspace:
