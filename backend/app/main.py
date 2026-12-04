@@ -52,7 +52,7 @@ from app.ingestion.dispatch import CeleryIngestionDispatcher
 from app.ingestion.tasks import create_celery_app
 from app.integrations.google_drive import GoogleDriveOAuthClient, GoogleOAuthUnavailable
 from app.knowledge.questions import OpenAIQuestionProvider
-from app.organizations.delivery import ResendInvitationDelivery, build_email_delivery
+from app.organizations.delivery import build_email_delivery, build_invitation_delivery
 
 
 class UnconfiguredGoogleDrivePort:
@@ -146,10 +146,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         session_factory=app.state.session_factory,
         email_delivery=build_email_delivery(runtime_settings),
     )
-    app.state.invitation_delivery = ResendInvitationDelivery(
-        api_key=runtime_settings.resend_api_key.get_secret_value() if runtime_settings.resend_api_key else None,
-        from_email=runtime_settings.invitation_from_email,
-    )
+    app.state.invitation_delivery = build_invitation_delivery(runtime_settings)
     app.state.google_drive_port = GoogleDriveOAuthClient(
         client_id=runtime_settings.google_oauth_client_id,
         client_secret=runtime_settings.google_oauth_client_secret.get_secret_value() if runtime_settings.google_oauth_client_secret else None,

@@ -17,6 +17,9 @@ class InvitationDeliveryUnavailable(RuntimeError):
     """The invitation e-mail could not be handed to the provider."""
 
 
+INVITATION_SUBJECT = "Você foi convidado para o Document Intelligence"
+
+
 class InvitationDeliveryPort(Protocol):
     def send(self, *, recipient: str, invitation_url: str) -> None: ...
 
@@ -35,7 +38,7 @@ class ResendInvitationDelivery:
                 {
                     "from": self.from_email,
                     "to": [recipient],
-                    "subject": "Você foi convidado para o Document Intelligence",
+                    "subject": INVITATION_SUBJECT,
                     "html": f'<p>Você recebeu um convite.</p><p><a href="{invitation_url}">Aceitar convite</a></p>',
                 }
             )
@@ -153,6 +156,37 @@ def build_email_delivery(settings) -> EmailDeliveryPort:
         return LogEmailDelivery()
     key = settings.resend_api_key.get_secret_value() if settings.resend_api_key else None
     return ResendEmailDelivery(api_key=key, from_email=settings.invitation_from_email)
+
+
+class EmailInvitationDelivery:
+    """Invitation e-mail over any EmailDeliveryPort (SMTP, log).
+
+    Same contract as ResendInvitationDelivery: a failed hand-off raises InvitationDeliveryUnavailable.
+    """
+
+    def __init__(self, email: EmailDeliveryPort):
+        self.email = email
+
+    def send(self, *, recipient: str, invitation_url: str) -> None:
+        try:
+            sent = self.email.send_email(
+                recipient=recipient,
+                subject=INVITATION_SUBJECT,
+                html=f'<p>Você recebeu um convite.</p><p><a href="{invitation_url}">Aceitar convite</a></p>',
+                text=f"Você recebeu um convite para o Document Intelligence: {invitation_url}",
+            )
+        except Exception as error:
+            logger.error("invitation delivery failure: %s", type(error).__name__)
+            raise InvitationDeliveryUnavailable("invitation delivery transport failure") from error
+        if not sent:
+            raise InvitationDeliveryUnavailable("invitation delivery is not available")
+
+
+def build_invitation_delivery(settings) -> InvitationDeliveryPort:
+    if settings.email_provider == "resend":
+        key = settings.resend_api_key.get_secret_value() if settings.resend_api_key else None
+        return ResendInvitationDelivery(api_key=key, from_email=settings.invitation_from_email)
+    return EmailInvitationDelivery(build_email_delivery(settings))
 
 
 def email_delivery_from_settings(settings) -> EmailDeliveryPort:

@@ -7,10 +7,15 @@ from pydantic import SecretStr, ValidationError
 
 from app.core.config import Settings
 from app.organizations.delivery import (
+    INVITATION_SUBJECT,
+    EmailInvitationDelivery,
+    InvitationDeliveryUnavailable,
     LogEmailDelivery,
     ResendEmailDelivery,
+    ResendInvitationDelivery,
     SmtpEmailDelivery,
     build_email_delivery,
+    build_invitation_delivery,
 )
 
 DB = "postgresql+psycopg://u:p@localhost:5432/db"
@@ -103,3 +108,54 @@ def test_log_provider_refused_in_cloud_production():
 def test_log_provider_allowed_in_cloud_development_and_self_host_production():
     make_settings(email_provider="log", deployment_mode="cloud", environment="development")
     make_settings(email_provider="log", deployment_mode="self_host", billing_provider="none", environment="production", auth_proxy_secret="x" * 32, auth_trusted_proxy_cidrs="10.0.0.0/8")
+
+
+def _invite(delivery):
+    delivery.send(recipient="a@b.com", invitation_url="https://app/invite?token=tok123")
+
+
+def test_invitation_factory_resend_default_is_unchanged():
+    adapter = build_invitation_delivery(make_settings(resend_api_key=SecretStr("k"), invitation_from_email="f@x.com"))
+    assert isinstance(adapter, ResendInvitationDelivery)
+    assert (adapter.api_key, adapter.from_email) == ("k", "f@x.com")
+
+
+def test_invitation_via_smtp_goes_through_smtp_adapter():
+    client = fake_client()
+    settings = make_settings(email_provider="smtp", smtp_host="h", invitation_from_email="f@x.com")
+    adapter = build_invitation_delivery(settings)
+    assert isinstance(adapter, EmailInvitationDelivery)
+    with patch("app.organizations.delivery.smtplib.SMTP", return_value=client):
+        _invite(adapter)
+    message = client.send_message.call_args.args[0]
+    assert message["To"] == "a@b.com"
+    assert message["Subject"] == INVITATION_SUBJECT
+    assert "token=tok123" in message.get_body(("html",)).get_content()
+
+
+def test_invitation_via_log_is_logged(caplog):
+    adapter = build_invitation_delivery(make_settings(email_provider="log"))
+    assert isinstance(adapter, EmailInvitationDelivery)
+    with caplog.at_level(logging.DEBUG):
+        _invite(adapter)
+    assert "token=tok123" in caplog.text and "a@b.com" in caplog.text
+
+
+def test_invitation_failure_raises_unavailable(caplog):
+    settings = make_settings(email_provider="smtp", smtp_host="h", invitation_from_email="f@x.com")
+    with patch("app.organizations.delivery.smtplib.SMTP", side_effect=ConnectionRefusedError("down")), \
+            pytest.raises(InvitationDeliveryUnavailable):
+        _invite(build_invitation_delivery(settings))
+
+
+def test_invitation_unconfigured_smtp_raises_unavailable():
+    adapter = build_invitation_delivery(make_settings(email_provider="smtp", smtp_host="h"))  # no sender
+    with pytest.raises(InvitationDeliveryUnavailable):
+        _invite(adapter)
+
+
+def test_invitation_port_exception_raises_unavailable():
+    failing = MagicMock()
+    failing.send_email.side_effect = RuntimeError("boom")
+    with pytest.raises(InvitationDeliveryUnavailable):
+        _invite(EmailInvitationDelivery(failing))
