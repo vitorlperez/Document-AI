@@ -18,7 +18,7 @@
 | U6 | Preço da licença empresarial **a definir**. |
 | U7 | **Registrar a marca** "Arquivio" (ação humana, INPI). ⚖️ |
 
-**Sequência de licença e lançamento** (termos fixos: **commit de corte** = e35f52ed, o último estado MIT; **troca do `LICENSE`** = a fronteira MIT/AGPL):
+**Sequência de licença e lançamento** (termos fixos: **commit de corte** = e35f52ed, o estado MIT de referência antes do trabalho open-core (o repositório privado segue MIT depois dele); **troca do `LICENSE`** = a fronteira MIT/AGPL):
 
 1. O repositório atual é **privado e segue MIT**. Ele nunca é publicado; só o repositório novo é.
 2. O repositório novo, com histórico limpo, só é publicado **depois da troca do `LICENSE`** (AGPL-3.0 + CLA, após o parecer jurídico). Ele nasce de **um único commit inicial** (snapshot da árvore já com `LICENSE` AGPL-3.0), sem nenhum commit com `LICENSE` MIT e sem o histórico anterior. Portanto nada do valor novo (auth local, self-host, `ee/`) sai publicado sob MIT.
@@ -69,7 +69,7 @@ Legenda das referências: [F] fonte primária, [S] fonte secundária.
 **Efeito do MIT atual (e35f52ed):**
 - Quem obteve uma cópia sob MIT mantém os direitos MIT **para sempre sobre aquela versão** (pode forkar, hospedar, revender). Não dá para revogar; só as versões novas mudam de licença. Como o repositório atual é privado, isso vale só para quem recebeu cópia. ⚖️ (sem fonte primária; confirmar no parecer jurídico)
 - Os 6 commits de autoria "Claude" e os co-authored levantam a questão da titularidade de código gerado por IA. ⚖️
-- Mitigação: o repositório atual continua privado; só o repositório novo é publicado, depois da troca do `LICENSE`, a partir de um único commit inicial já com AGPL (sem commit MIT e sem histórico anterior). Marcar o commit de corte (`git tag mit-final e35f52ed`, só no repositório privado; push só com OK): a tag marca o último estado MIT e não implica publicação. O valor novo (self-host empacotado, auth local, SSO, auditoria, licença) nunca é publicado sob MIT.
+- Mitigação: o repositório atual continua privado; só o repositório novo é publicado, depois da troca do `LICENSE`, a partir de um único commit inicial já com AGPL (sem commit MIT e sem histórico anterior). Marcar o commit de corte (`git tag mit-final e35f52ed`, só no repositório privado; push só com OK): a tag marca o estado MIT de referência e não implica publicação. O valor novo (self-host empacotado, auth local, SSO, auditoria, licença) nunca é publicado sob MIT.
 - Marca: registrar "Arquivio" no INPI e publicar uma política de marca (fork não usa nome nem logo). Nenhuma licença dá essa proteção. ⚖️
 
 ---
@@ -132,8 +132,12 @@ Regra: o **núcleo** funciona completo para uma pessoa ou um time pequeno. **ee*
 deployment_mode: Literal["cloud", "self_host"] = "cloud"
 auth_provider: Literal["workos", "local"] = "workos"       # "oidc" registrado por ee/
 email_provider: Literal["resend", "smtp", "log"] = "resend"
-smtp_url: SecretStr | None = None                          # smtp://user:pass@host:587?starttls=1
-self_host_signup: Literal["open", "invite_only"] = "invite_only"
+smtp_host: str | None = None                               # obrigatório com email_provider="smtp"
+smtp_port: int = 587                                       # 465 = TLS implícito
+smtp_username: str | None = None
+smtp_password: SecretStr | None = None
+smtp_use_tls: bool = True                                  # login sem TLS é recusado (exceto porta 465)
+# o remetente de todos os adaptadores é invitation_from_email (não há smtp_from)
 enterprise_license: SecretStr | None = None
 # validadores: auth_provider=="workos" em produção exige WORKOS_API_KEY/CLIENT_ID;
 #              deployment_mode=="self_host" recusa billing_provider != "none".
@@ -159,7 +163,8 @@ def build_auth_gateway(settings: Settings, session_factory, email: EmailDelivery
 ```
 
 - **Auth local (núcleo):** `LocalAuthGateway` com as tabelas `local_credentials(user_id PK/FK, password_hash, updated_at)` e `local_auth_tokens` (códigos de verificação/reset de 6 dígitos guardados como hash, com TTL). Hash `hashlib.scrypt` da stdlib (n=2**15, r=8, p=1, salt de 16 bytes; sem dependência nova). Emite `VerifiedIdentity(provider="local", provider_subject=str(user_id))`, então `IdentityService.establish_identity` (identity/auth.py:231), sessões e convites não mudam. Com `email_provider=log` a verificação é dispensada e o código sai no log; documentar como "só para instância de uma pessoa".
-- **Bootstrap:** em `self_host`, o primeiro usuário vira `PlatformStaff` admin e a inscrição fecha (`invite_only`); os demais entram por convite.
+- **Bootstrap (implementado):** em `self_host`, o primeiro login verificado vira `PlatformStaff` admin (lock consultivo do Postgres: dois primeiros logins simultâneos geram um só admin); depois disso `/auth/register` só aceita e-mail com convite pendente válido, senão 403 genérico. Sempre fechada após o 1º (sem a opção `self_host_signup`); o aceite do convite segue o fluxo atual. O MCP resolve o sujeito pelo `auth_provider` configurado.
+- **Auth local, decisões já implementadas:** senha com `scrypt` da stdlib; backoff de falhas em duas camadas (por conta+cliente e global da conta, janela de 24 h) com cookie de dispositivo que isenta o navegador já confirmado; e-mail por `smtp` ou `log`, e o `log` é recusado no boot em `deployment_mode=cloud` com `environment=production`.
 - **OIDC/SAML (ee):** `ee/auth/oidc.py` registra `auth_provider="oidc"` (authorization code + PKCE com `pyjwt`, já usado em mcp_server/auth.py:49). Só ativa com licença que contenha `sso`.
 - **Billing desligável:** já existe. Falta só que `self_host` force `none`, que `GET /meta/edition` diga `billing_enabled=false` e que o frontend esconda planos e checkout.
 - **Entitlements em self-host:** um ramo no início de `resolve_entitlement` (resolver.py:166): `if settings.deployment_mode == "self_host": return self_host_entitlement(org, edition.license)`. Sem licença, vale o plano `community`: limites de `Settings` como no `legacy` (catalog.py:117-131), `sso_enabled=False`, `audit_panel_enabled=False` e SharePoint fora de `allowed_providers`. Com licença válida, vale o plano `enterprise`, com as flags da licença. `start_trial` (service.py:179) vira no-op e nada fica `expired`.
