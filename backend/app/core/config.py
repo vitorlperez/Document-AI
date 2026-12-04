@@ -147,6 +147,8 @@ class Settings(BaseSettings):
     smtp_use_tls: bool = True
     # Self-host install window: only this e-mail may sign up without an invitation and become the first admin.
     bootstrap_admin_email: str | None = None
+    # Peppers the local e-mail tokens (HKDF, ADR-0024). Required only for self_host + local; cloud, Worker, Beat and MCP boot without it.
+    secret_key: SecretStr | None = None
 
     @model_validator(mode="after")
     def validate_edition(self):
@@ -155,6 +157,8 @@ class Settings(BaseSettings):
         if self.deployment_mode == "self_host" and self.auth_provider != "local":
             # The hosted/OIDC callback has no invitation gate or bootstrap; ee/ will register OIDC with its own.
             raise ValueError("DEPLOYMENT_MODE=self_host requires AUTH_PROVIDER=local")
+        if self.deployment_mode == "self_host" and len((self.secret_key.get_secret_value() if self.secret_key else "").strip().encode()) < 32:
+            raise ValueError("DEPLOYMENT_MODE=self_host requires SECRET_KEY with at least 32 bytes (it peppers the e-mail tokens)")
         if self.deployment_mode == "self_host" and "@" not in (self.bootstrap_admin_email or ""):
             raise ValueError("DEPLOYMENT_MODE=self_host requires BOOTSTRAP_ADMIN_EMAIL (the first administrator's e-mail)")
         if self.email_provider == "smtp" and not (self.smtp_host or "").strip():

@@ -65,6 +65,7 @@ def build_auth_gateway(settings: Settings, *, session_factory=None, email_delive
         from app.identity.local_gateway import LocalAuthGateway
 
         return LocalAuthGateway(
-            session_factory=session_factory, email_delivery=email_delivery, app_url=settings.public_app_url or ""
+            session_factory=session_factory, email_delivery=email_delivery, app_url=settings.public_app_url or "",
+            secret_key=settings.secret_key.get_secret_value().strip() if settings.secret_key else None,
         )
     raise ValueError(f"unknown AUTH_PROVIDER: {settings.auth_provider!r}")

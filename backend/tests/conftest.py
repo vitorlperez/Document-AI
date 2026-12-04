@@ -25,12 +25,6 @@ def test_database_url() -> str:
 
 
 @pytest.fixture(autouse=True)
-def local_auth_secret_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    """AUTH_PROVIDER=local peppers its e-mail tokens with SECRET_KEY and fails closed without it (ADR-0024, M2)."""
-    monkeypatch.setenv("SECRET_KEY", "conftest-secret-key-0123456789abcdef0123456789")
-
-
-@pytest.fixture(autouse=True)
 def no_manual_sync_cooldown(monkeypatch: pytest.MonkeyPatch) -> None:
     """Tests trigger several manual syncs back to back; the cooldown has its own test."""
     from app.library import manual_sync

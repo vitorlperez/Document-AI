@@ -290,7 +290,8 @@ def _entrypoint_settings(monkeypatch, **overrides):
     from app.mcp_server import asgi
 
     values = {"database_url": DB, "mcp_resource_url": RESOURCE, "deployment_mode": "self_host", "billing_provider": "none",
-              "auth_provider": "local", "bootstrap_admin_email": "admin@example.test", "email_provider": "log"} | overrides
+              "auth_provider": "local", "bootstrap_admin_email": "admin@example.test", "email_provider": "log",
+              "secret_key": "mcp-test-secret-key-0123456789abcdef012345"} | overrides
     monkeypatch.setattr(asgi, "get_settings", lambda: Settings(_env_file=None, **values))
     return asgi
 

@@ -8,7 +8,7 @@ from app.core.config import Settings
 DB = "postgresql+psycopg://test:test@localhost/test"
 PROXY = {"auth_proxy_secret": "test-only-proxy-secret-at-least-32-chars", "auth_trusted_proxy_cidrs": "10.0.0.0/8"}
 EDITION_ENV = ("DEPLOYMENT_MODE", "AUTH_PROVIDER", "EMAIL_PROVIDER", "BILLING_PROVIDER", "ENVIRONMENT",
-               "SMTP_HOST", "WORKOS_API_KEY", "WORKOS_CLIENT_ID")
+               "SMTP_HOST", "WORKOS_API_KEY", "WORKOS_CLIENT_ID", "SECRET_KEY")
 
 
 @pytest.fixture(autouse=True)
@@ -39,12 +39,12 @@ def test_production_settings_without_workos_keys_builds():
 
 
 def test_self_host_accepts_empty_billing_provider():
-    assert make(deployment_mode="self_host", billing_provider="", auth_provider="local", bootstrap_admin_email="a@example.com").deployment_mode == "self_host"
+    assert make(deployment_mode="self_host", billing_provider="", auth_provider="local", bootstrap_admin_email="a@example.com", secret_key=GOOD_KEY).deployment_mode == "self_host"
 
 
 def test_self_host_local_without_billing_is_ok():
     s = make(deployment_mode="self_host", auth_provider="local", billing_provider="none",
-             bootstrap_admin_email="a@example.com", environment="production", **PROXY)
+             bootstrap_admin_email="a@example.com", environment="production", secret_key=GOOD_KEY, **PROXY)
     assert s.auth_provider == "local"
 
 
@@ -63,9 +63,41 @@ def test_self_host_requires_local_auth_provider():
 @pytest.mark.parametrize("value", [None, "", "not-an-email"])
 def test_self_host_requires_bootstrap_admin_email(value):
     with pytest.raises(ValidationError, match="BOOTSTRAP_ADMIN_EMAIL"):
-        make(deployment_mode="self_host", billing_provider="none", auth_provider="local", bootstrap_admin_email=value)
+        make(deployment_mode="self_host", billing_provider="none", auth_provider="local", bootstrap_admin_email=value, secret_key=GOOD_KEY)
 
 
 def test_cloud_needs_neither_local_auth_nor_bootstrap_email():
     s = make(deployment_mode="cloud")
     assert s.auth_provider == "workos" and s.bootstrap_admin_email is None
+
+
+# -- SECRET_KEY (peppers the local e-mail tokens): required only where the local provider runs ------------------
+LOCAL = {"deployment_mode": "self_host", "billing_provider": "none", "auth_provider": "local", "bootstrap_admin_email": "a@example.com"}
+GOOD_KEY = "test-secret-key-0123456789abcdef0123456789"
+
+
+def test_self_host_local_requires_a_secret_key():
+    with pytest.raises(ValidationError, match="SECRET_KEY"):
+        make(**LOCAL)
+
+
+@pytest.mark.parametrize("value", ["", "   ", "short", "x" * 31])
+def test_self_host_local_rejects_a_short_secret_key(value):
+    with pytest.raises(ValidationError, match="SECRET_KEY"):
+        make(**LOCAL, secret_key=value)
+
+
+def test_self_host_local_accepts_a_32_byte_secret_key_and_hides_it():
+    s = make(**LOCAL, secret_key=GOOD_KEY)
+    assert s.secret_key.get_secret_value() == GOOD_KEY and GOOD_KEY not in repr(s)
+
+
+def test_secret_key_comes_from_the_environment(monkeypatch):
+    monkeypatch.setenv("SECRET_KEY", GOOD_KEY)
+    assert make(**LOCAL).secret_key.get_secret_value() == GOOD_KEY
+
+
+def test_cloud_boots_without_a_secret_key_in_every_environment():
+    for environment in ("development", "staging", "production"):
+        extra = {**PROXY, "workos_api_key": "sk_test_x", "workos_client_id": "client_x"} if environment == "production" else {}
+        assert make(environment=environment, **extra).secret_key is None

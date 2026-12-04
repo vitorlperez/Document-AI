@@ -13,6 +13,7 @@ from app.core.models import Base
 from app.identity.auth import AuthenticationRejected
 from app.identity.local_gateway import LocalAuthGateway, _InlineExecutor
 
+SECRET_KEY = "api-test-secret-key-0123456789abcdef0123456789"
 URL = "postgresql+psycopg://test_user:not-a-secret@localhost:5432/test_db"
 
 
@@ -27,10 +28,9 @@ class CapturingEmail:
 
 @pytest.fixture()
 def local_api(monkeypatch):
-    monkeypatch.setenv("SECRET_KEY", "api-test-secret-key-0123456789abcdef0123456789")
     monkeypatch.setenv("DATABASE_URL", URL)
     main = importlib.import_module("app.main")
-    settings = Settings(database_url=URL, public_app_url="http://app.example.com", environment="development", auth_provider="local")
+    settings = Settings(database_url=URL, public_app_url="http://app.example.com", environment="development", auth_provider="local", secret_key=SECRET_KEY)
     app = main.create_app(settings)
     assert isinstance(app.state.auth_gateway, LocalAuthGateway)
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
@@ -38,7 +38,7 @@ def local_api(monkeypatch):
     factory = sessionmaker(bind=engine, expire_on_commit=False)
     email = CapturingEmail()
     app.state.session_factory = factory
-    app.state.auth_gateway = LocalAuthGateway(session_factory=factory, email_delivery=email, executor=_InlineExecutor())
+    app.state.auth_gateway = LocalAuthGateway(session_factory=factory, email_delivery=email, executor=_InlineExecutor(), secret_key=SECRET_KEY)
     app.state.rate_limiter = InMemoryRateLimiter()
     with TestClient(app) as client:
         yield client, email

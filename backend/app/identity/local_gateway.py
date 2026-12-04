@@ -18,6 +18,7 @@ Token storage (M2 of the independent audit): a database dump must not be enough 
 * The 6-digit code exists only for e-mail verification, where a person types it. It is stored as
   ``HMAC-SHA256(pepper, "<row id>:verify:<code>")``. Without the pepper the 10^6 candidates cannot be
   tested offline; online, the TTL, single use and the per-window attempt budget bound guessing.
+* The device-cookie secret (``local_devices.secret_hash``) is keyed the same way with its own label.
 * The pepper is derived with HKDF-SHA256 from ``SECRET_KEY`` (never stored in the database) with a fixed
   label per use, so a key leaked for one purpose says nothing about the other.
 
@@ -33,7 +34,6 @@ import base64
 import hmac
 import ipaddress
 import logging
-import os
 import secrets
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -232,7 +232,7 @@ class LocalAuthGateway:
     # -- token keys ---------------------------------------------------------------------------
     def _key(self, label: str) -> bytes:
         """Pepper for one use, derived from SECRET_KEY. Fails closed: no key means no token can be issued or checked."""
-        secret = self._secret_key if self._secret_key is not None else os.environ.get("SECRET_KEY", "")
+        secret = self._secret_key or ""  # the only source is Settings.secret_key (build_auth_gateway); never the environment
         if len(secret.encode("utf-8")) < MIN_SECRET_KEY_BYTES:
             raise AuthenticationUnavailable(f"SECRET_KEY (at least {MIN_SECRET_KEY_BYTES} bytes) is required for AUTH_PROVIDER=local")
         return _hkdf_sha256(secret.encode("utf-8"), _HKDF_LABEL + label.encode("ascii"))
@@ -240,6 +240,10 @@ class LocalAuthGateway:
     def _selector_hash(self, secret: str) -> str:
         """What the database stores and looks up instead of the e-mailed/cookie secret."""
         return hmac.new(self._key("selector"), secret.encode("utf-8"), sha256).hexdigest()
+
+    def _device_hash(self, secret: str) -> str:
+        """Device-cookie secret as stored: keyed like the tokens, with its own HKDF label."""
+        return hmac.new(self._key("device"), secret.encode("utf-8"), sha256).hexdigest()
 
     def _code_mac(self, row_id: UUID, purpose: str, code: str) -> str:
         # Bound to the row id (not the selector) so a verification cookie can be re-issued without losing the mailed code.
@@ -449,8 +453,7 @@ class LocalAuthGateway:
             session.execute(update(LocalLoginFailure).where(*where).values(locked_until=now + delay))
 
     # -- device cookie ------------------------------------------------------------------------
-    @staticmethod
-    def _device_id(session: Session, user_id: UUID, token: str | None, now: datetime) -> UUID | None:
+    def _device_id(self, session: Session, user_id: UUID, token: str | None, now: datetime) -> UUID | None:
         """The device id if ``token`` is a live, unexpired device cookie of THIS account; otherwise ``None``."""
         if not token or len(token) > 100:
             return None
@@ -462,13 +465,12 @@ class LocalAuthGateway:
         row = session.get(LocalDevice, device_id)
         if row is None or row.user_id != user_id or _aware(row.expires_at) <= now or not secret:
             return None
-        return device_id if hmac.compare_digest(row.secret_hash, sha256(secret.encode()).hexdigest()) else None
+        return device_id if hmac.compare_digest(row.secret_hash, self._device_hash(secret)) else None
 
-    @staticmethod
-    def _issue_device(session: Session, user_id: UUID, now: datetime) -> str:
+    def _issue_device(self, session: Session, user_id: UUID, now: datetime) -> str:
         secret = secrets.token_urlsafe(32)
         device = LocalDevice(
-            id=uuid4(), user_id=user_id, secret_hash=sha256(secret.encode()).hexdigest(), expires_at=now + DEVICE_TTL
+            id=uuid4(), user_id=user_id, secret_hash=self._device_hash(secret), expires_at=now + DEVICE_TTL
         )
         session.add(device)
         session.flush()

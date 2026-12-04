@@ -32,17 +32,20 @@ class CapturingEmail:
         return True
 
 
+SECRET_KEY = "api-test-secret-key-0123456789abcdef0123456789"
+
+
 def _client(monkeypatch, **overrides):
     monkeypatch.setenv("DATABASE_URL", URL)
     main = importlib.import_module("app.main")
-    settings = Settings(database_url=URL, public_app_url="http://app.example.com", environment="development", auth_provider="local", **overrides)
+    settings = Settings(database_url=URL, public_app_url="http://app.example.com", environment="development", auth_provider="local", secret_key=SECRET_KEY, **overrides)
     app = main.create_app(settings)
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(engine)
     factory = sessionmaker(bind=engine, expire_on_commit=False)
     email = CapturingEmail()
     app.state.session_factory = factory
-    app.state.auth_gateway = LocalAuthGateway(session_factory=factory, email_delivery=email, executor=_InlineExecutor())
+    app.state.auth_gateway = LocalAuthGateway(session_factory=factory, email_delivery=email, executor=_InlineExecutor(), secret_key=SECRET_KEY)
     app.state.rate_limiter = InMemoryRateLimiter()
     return app, factory, email, engine
 

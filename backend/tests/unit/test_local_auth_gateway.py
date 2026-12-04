@@ -1,4 +1,5 @@
 import hashlib
+import hmac
 import logging
 import re
 from datetime import UTC, datetime, timedelta
@@ -50,13 +51,12 @@ class CapturingEmail:
 
 
 @pytest.fixture()
-def env(monkeypatch):
-    monkeypatch.setenv("SECRET_KEY", TEST_SECRET_KEY)
+def env():
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(engine)
     factory = sessionmaker(bind=engine, expire_on_commit=False)
     email = CapturingEmail()
-    yield LocalAuthGateway(session_factory=factory, email_delivery=email, executor=_InlineExecutor()), factory, email
+    yield LocalAuthGateway(session_factory=factory, email_delivery=email, executor=_InlineExecutor(), secret_key=TEST_SECRET_KEY), factory, email
     engine.dispose()
 
 
@@ -285,9 +285,8 @@ def test_a_different_secret_key_changes_every_stored_hash_and_rejects_old_tokens
     assert gateway.confirm_password_reset(token=token, password="a brand new passphrase")
 
 
-def test_missing_or_short_secret_key_fails_closed(env, monkeypatch):
+def test_missing_or_short_secret_key_fails_closed(env):
     _, factory, email = env
-    monkeypatch.delenv("SECRET_KEY")
     for key in (None, "short"):
         bare = LocalAuthGateway(session_factory=factory, email_delivery=email, executor=_InlineExecutor(), secret_key=key)
         with pytest.raises(AuthenticationUnavailable):
@@ -377,7 +376,7 @@ def test_reset_answers_alike_even_when_the_mail_provider_fails(env):
         def send_email(self, **kwargs):
             raise RuntimeError("provider down: owner@example.test 123456")
 
-    broken = LocalAuthGateway(session_factory=factory, email_delivery=Broken(), executor=_InlineExecutor())
+    broken = LocalAuthGateway(session_factory=factory, email_delivery=Broken(), executor=_InlineExecutor(), secret_key=TEST_SECRET_KEY)
     broken.request_password_reset(email="owner@example.test")  # exists: no error
     broken.request_password_reset(email="nobody@example.test")  # unknown: same
     broken.register_account(email="owner@example.test", ip_address=None, user_agent=None)
@@ -385,7 +384,7 @@ def test_reset_answers_alike_even_when_the_mail_provider_fails(env):
 
 def test_email_link_targets_the_login_page_the_frontend_reads(env):
     _, factory, email = env
-    gateway = LocalAuthGateway(session_factory=factory, email_delivery=email, app_url="https://app.example.com/", executor=_InlineExecutor())
+    gateway = LocalAuthGateway(session_factory=factory, email_delivery=email, app_url="https://app.example.com/", executor=_InlineExecutor(), secret_key=TEST_SECRET_KEY)
     gateway.register_account(email="new@example.com", ip_address=None, user_agent=None)
     token = _mailed_reset_token(email)
     assert f"https://app.example.com/login?token={token}" in email.messages[-1]["text"]
@@ -433,7 +432,7 @@ def test_secrets_are_never_logged_and_unconfigured_email_never_changes_the_answe
     with pytest.raises(AuthenticationRejected):
         login(gateway, password="wrong password!!")
     assert PASSWORD not in caplog.text and token not in caplog.text and "wrong password" not in caplog.text
-    silent = LocalAuthGateway(session_factory=factory, email_delivery=None, executor=_InlineExecutor())
+    silent = LocalAuthGateway(session_factory=factory, email_delivery=None, executor=_InlineExecutor(), secret_key=TEST_SECRET_KEY)
     silent.register_account(email="x@example.test", ip_address=None, user_agent=None)  # same 200, error is logged
     assert "no e-mail delivery configured" in caplog.text
 
@@ -615,3 +614,24 @@ def test_verification_code_cannot_be_rebuilt_from_the_dump_and_the_dump_cannot_f
     assert not any(pending.token in value for value in values), "the pending-cookie secret sits in the database"
     code = re.search(r"é (\d{6})", email.messages[-1]["text"]).group(1)
     assert gateway.verify_email(token=pending.token, code=code, ip_address=None, user_agent=None).provider == "local"
+
+
+def test_the_gateway_ignores_the_process_environment_for_its_key(env, monkeypatch):
+    """Single source of truth is Settings: a stray SECRET_KEY in the environment must not pepper the tokens."""
+    _, factory, email = env
+    monkeypatch.setenv("SECRET_KEY", TEST_SECRET_KEY)
+    unconfigured = LocalAuthGateway(session_factory=factory, email_delivery=email, executor=_InlineExecutor())
+    with pytest.raises(AuthenticationUnavailable):
+        unconfigured.register_account(email="a@example.test", ip_address=None, user_agent=None)
+
+
+def test_device_cookie_secret_is_stored_as_a_keyed_hash_with_its_own_label(env):
+    gateway, factory, _ = env
+    mint(gateway)
+    cookie = login(gateway).device_token
+    _, _, secret = cookie.partition(".")
+    with factory() as session:
+        stored = session.scalars(select(LocalDevice)).one().secret_hash
+    assert stored != hashlib.sha256(secret.encode()).hexdigest()  # a plain digest would verify offline
+    assert stored == hmac.new(gateway._key("device"), secret.encode(), hashlib.sha256).hexdigest()
+    assert gateway._key("device") not in (gateway._key("selector"), gateway._key("code"))  # one label per use
