@@ -84,7 +84,7 @@ resposta anterior preserva o histórico (resposta anterior, nomes listados e men
 Justificativa: a fonte antiga continua autorizada ao principal; trocar o foco para outro arquivo ou pasta
 não é revogação de acesso, logo não há vazamento de ACL. O que o @mention faz é redirecionar o alvo
 (`_resolve_targets` mantém as mentions como autoridade), e a síntese continua só com evidência da seleção
-atual. Coberto por `test_current_selection_overrides_history_in_vitor_conversation`
+atual. Coberto por `test_current_selection_overrides_history_in_alex_conversation`
 (`backend/tests/unit/test_document_agent.py`), que segue verde e não deve ser alterado.
 
 Limite que permanece (A3, `scope_restricted`): quando a seleção atual cobre **parte** do que a resposta

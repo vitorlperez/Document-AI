@@ -7,8 +7,8 @@ Resultado: os dois ajustes visuais solicitados já estavam implementados, mas n�
 - Main local: c092cd1. Lidos git status e git log -20.
 - Arquivos de código sujos: frontend/app/product-app.tsx e frontend/app/question-scope.tsx, exatamente os ajustes de toolbar/contador; os seis arquivos de feature mencionados no briefing já não estavam pendentes. Feature de remoção da Biblioteca integrada em aec0e901aaabfdc64c6ab988e584139bda4d9c93; integrações em c092cd1.
 - git branch -a: main e feat/integracoes, além de origin/main. Ambas as branches locais apontavam c092cd1.
-- Worktree de integrações: /Users/vitorperez/Documents/Document-AI-integracoes, limpa; nenhum ajuste extra.
-- Stash 91a2917194359687e755d82723be3bae12c06baf, On main: wip-outra-missao-antes-merge-integracoes, contém somente o ajuste da toolbar no seu diff de código. Autor: vitor perez. Sua alteração já estava aplicada na árvore atual; não é um commit dedicado pronto com ambos os ajustes, portanto nenhum cherry-pick foi feito.
+- Worktree de integrações: ~/Documents/Document-AI-integracoes, limpa; nenhum ajuste extra.
+- Stash 91a2917194359687e755d82723be3bae12c06baf, On main: wip-outra-missao-antes-merge-integracoes, contém somente o ajuste da toolbar no seu diff de código. Autor: Alex Moreira. Sua alteração já estava aplicada na árvore atual; não é um commit dedicado pronto com ambos os ajustes, portanto nenhum cherry-pick foi feito.
 - git log --all --oneline -40 foi consultado para product-app.tsx, question-scope.tsx, chat-workspace.css, question-scope.css, mention-composer.tsx e message-scroller.tsx. Não encontrado commit dedicado com ambos os fixes. chat-history.txt retém a consulta dos dois arquivos principais.
 - specs/work-items/chat-available-tools-count.md já existia como arquivo não rastreado e registra a implementação/validação do contador da outra missão, sem screenshots. Não foi alterado.
 - preexisting-fixes.patch registra somente o diff já existente, sem edição deste worker.

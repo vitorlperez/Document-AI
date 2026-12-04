@@ -66,7 +66,7 @@ confirma a fronteira getChats; não revela sua etapa interna.
 Feche outras instâncias da POC. No mesmo terminal e com a mesma pasta de dados:
 
 ```sh
-cd /Users/vitorperez/Documents/Document-AI/spikes/whatsapp-readonly
+cd ~/Documents/Document-AI/spikes/whatsapp-readonly
 npm run diagnose
 ```
 

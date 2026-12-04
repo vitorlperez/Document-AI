@@ -1,6 +1,6 @@
 # Recomendações para frescor, credenciais e retenção
 
-**28 de setembro de 2026 — proposta para decisão; não descreve uma política já implantada.** Responsável: Vitor Perez, lagevitor.dev@gmail.com. Este documento não autoriza deploy, mudança de OAuth/backend ou rotina de exclusão.
+**28 de setembro de 2026 — proposta para decisão; não descreve uma política já implantada.** Responsável: Alex Moreira, contato@example.com. Este documento não autoriza deploy, mudança de OAuth/backend ou rotina de exclusão.
 
 ## Situação verificada no código
 

@@ -1,5 +1,5 @@
 
-lint-artifact — /Users/vitorperez/Documents/Document-AI/specs/work-items/lp-chat-modernization-20261002/direction
+lint-artifact — ~/Documents/Document-AI/specs/work-items/lp-chat-modernization-20261002/direction
 ────────────────────────────────────────────────────────────────
 P0 (blocking):
   [PASS] required-files — all 14 present

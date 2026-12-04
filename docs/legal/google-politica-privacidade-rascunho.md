@@ -24,7 +24,7 @@ O texto marcado com **[DEPENDE DE B2]** promete revogação e expurgo que **aind
 - *Estado atual (publicável hoje):* desconectar a fonte remove as credenciais do Arquivio; o usuário também pode revogar o acesso em `myaccount.google.com/permissions`. O índice permanece até a remoção do escopo da biblioteca, que apaga documentos, trechos, vetores, consultas salvas e trabalhos do banco ativo. Não há prazo fixo de retenção; cópias de backup podem persistir até seu ciclo de expiração.
 - *Após B2 **[DEPENDE DE B2]**:* ao desconectar, revogamos o token junto ao Google e, se o administrador escolher, apagamos o conteúdo indexado dessa fonte.
 
-**Contato para pedidos de titular:** lagevitor.dev@gmail.com.
+**Contato para pedidos de titular:** contato@arquivio.com.br.
 
 ## Conferência frase a frase
 
