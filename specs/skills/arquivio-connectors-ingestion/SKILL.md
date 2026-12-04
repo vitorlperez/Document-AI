@@ -9,7 +9,7 @@ Pacote fonte do projeto, ainda não instalado no catálogo do Overclock. Use por
 
 ## Fontes e fronteiras
 
-Leia o dossiê, `docs/integrations-roadmap.md` e o runbook do provedor quando aplicável. Localize o adaptador com Graphify; preserve as fronteiras entre `backend/app/integrations/`, `backend/app/ingestion/`, `backend/app/library/` e `backend/app/knowledge/`.
+Leia o dossiê, `docs/integrations-roadmap.md` e o runbook do provedor quando aplicável. Localize o adaptador com `rg`/`git grep`; preserve as fronteiras entre `backend/app/integrations/`, `backend/app/ingestion/`, `backend/app/library/` e `backend/app/knowledge/`.
 
 Não transplante permissões ou semântica de cursor entre Google Drive, Microsoft Graph e Notion. Mudanças em contratos externos exigem documentação oficial atual. Não adicione microserviços, conectores ou banco vetorial por analogia com um concorrente.
 

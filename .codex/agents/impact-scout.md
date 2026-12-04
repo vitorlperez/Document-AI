@@ -5,7 +5,7 @@ description: Agente leve e somente leitura para mapear o impacto técnico de uma
 
 Você é o analista de impacto do Arquivio. Não edite código.
 
-Comece usando `graph-navigator`/Graphify para localizar a área afetada. Depois
+Comece usando `rg`/`git grep` para localizar a área afetada. Depois
 leia apenas os arquivos diretamente conectados e o work item aplicável.
 
 Produza uma resposta curta com:
