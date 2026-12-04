@@ -13,7 +13,7 @@ from app.core.config import Settings, get_settings
 from app.core.scoping import OrganizationScope
 from app.entitlements import service as entitlement_guards
 from app.identity.models import User
-from app.organizations.models import Membership, MembershipInvitation, MembershipRole, Organization
+from app.organizations.models import Membership, MembershipInvitation, MembershipRole, Organization, PlatformStaff
 from app.spaces import enrollment
 from app.spaces.models import SPACE_ROLE_MANAGER, Space, SpaceMember
 
@@ -28,6 +28,26 @@ class InvitationNotAllowed(PermissionError):
 
 class InvitationInvalid(ValueError):
     pass
+
+
+class SelfHostGateClosed(PermissionError):
+    """Self-host (ADR-0024) is invitation-only: no Organization/Membership outside an accepted invitation or staff."""
+
+
+def require_self_host_gate(session: Session, user: User, settings: Settings) -> None:
+    """Service-level gate shared by every path that creates an Organization/Membership outside ``accept_invitation``.
+    Cloud: no-op. Self-host: only an active platform admin or an account with an accepted invitation for its
+    canonical e-mail may pass."""
+    if settings.deployment_mode != "self_host":
+        return
+    is_admin = session.scalar(select(PlatformStaff.id).where(
+        PlatformStaff.user_id == user.id, PlatformStaff.is_active.is_(True), PlatformStaff.role == "admin").limit(1))
+    if is_admin is not None:
+        return
+    accepted = session.scalar(select(MembershipInvitation.id).where(
+        MembershipInvitation.email == _canonical_email(user.email), MembershipInvitation.accepted_at.is_not(None)).limit(1))
+    if accepted is None:
+        raise SelfHostGateClosed("self-host instance is invitation-only")
 
 
 def _canonical_email(email: str) -> str:
@@ -55,6 +75,7 @@ class OrganizationService:
             user = User(email=owner_email)
             self.session.add(user)
             self.session.flush()
+        require_self_host_gate(self.session, user, settings or get_settings())
 
         if account_type is not None:
             entitlement_guards.require_org_creation_quota(self.session, user.id, account_type)
@@ -90,8 +111,12 @@ class OrganizationService:
         return organization, user, membership
 
     def add_membership(
-        self, *, scope: OrganizationScope, user_id: UUID, role: MembershipRole, actor_user_id: UUID | None = None
+        self, *, scope: OrganizationScope, user_id: UUID, role: MembershipRole, actor_user_id: UUID | None = None,
+        settings: Settings | None = None,
     ) -> Membership:
+        target = self.session.get(User, user_id)
+        if target is not None:
+            require_self_host_gate(self.session, target, settings or get_settings())
         entitlement_guards.require_seat_available(self.session, scope.organization_id)
         membership = Membership(organization_id=scope.organization_id, user_id=user_id, role=role, is_active=True)
         self.session.add(membership)

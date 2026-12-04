@@ -39,7 +39,7 @@ from app.identity.verification_context import (
 )
 from app.organizations.delivery import InvitationDeliveryPort
 from app.organizations.models import Membership, MembershipInvitation, MembershipRole
-from app.organizations.service import InvitationInvalid, InvitationNotAllowed, OrganizationService
+from app.organizations.service import InvitationInvalid, InvitationNotAllowed, OrganizationService, SelfHostGateClosed
 from app.organizations.staff_access import PlatformStaffAccessService
 
 
@@ -506,10 +506,13 @@ def create_organization(
     session: Session = Depends(database_session),
 ) -> dict[str, object]:
     settings = request.app.state.settings
-    organization, _, membership = OrganizationService(session).create_organization(
-        name=payload.name, owner_email=user.email, owner_user_id=user.id, account_type=payload.account_type,
-        settings=settings,
-    )
+    try:
+        organization, _, membership = OrganizationService(session).create_organization(
+            name=payload.name, owner_email=user.email, owner_user_id=user.id, account_type=payload.account_type,
+            settings=settings,
+        )
+    except SelfHostGateClosed as error:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Esta instância é só por convite.") from error
     return {"id": str(organization.id), "membership_id": str(membership.id), "role": membership.role.value} | (
         organization_plan_state(session, organization, settings))
 
