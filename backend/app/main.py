@@ -47,7 +47,7 @@ from app.core.config import Settings, get_settings
 from app.core.database import build_engine, build_session_factory
 from app.core.logging import configure_observability, provider_call_count, request_context
 from app.entitlements.errors import EntitlementError
-from app.identity.auth import WorkOSAuthKitGateway
+from app.identity.gateway import build_auth_gateway
 from app.ingestion.dispatch import CeleryIngestionDispatcher
 from app.ingestion.tasks import create_celery_app
 from app.integrations.google_drive import GoogleDriveOAuthClient, GoogleOAuthUnavailable
@@ -141,17 +141,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.auth_verification_secret = secrets.token_urlsafe(32)
     app.state.settings = runtime_settings
     app.state.rate_limiter = RedisRateLimiter(redis.Redis.from_url(runtime_settings.redis_url, socket_timeout=1, socket_connect_timeout=1))
-    if runtime_settings.auth_provider == "workos" and runtime_settings.environment.strip().lower() == "production":
-        workos_key = runtime_settings.workos_api_key.get_secret_value().strip() if runtime_settings.workos_api_key else ""
-        missing = [name for name, value in (("WORKOS_API_KEY", workos_key),
-                                            ("WORKOS_CLIENT_ID", (runtime_settings.workos_client_id or "").strip())) if not value]
-        if missing:
-            raise RuntimeError(f"AUTH_PROVIDER=workos in production requires {' and '.join(missing)}")
-    app.state.auth_gateway = WorkOSAuthKitGateway(
-        api_key=runtime_settings.workos_api_key.get_secret_value() if runtime_settings.workos_api_key else None,
-        client_id=runtime_settings.workos_client_id,
-        redirect_uri=runtime_settings.workos_redirect_uri,
-    )
+    app.state.auth_gateway = build_auth_gateway(runtime_settings)
     app.state.invitation_delivery = ResendInvitationDelivery(
         api_key=runtime_settings.resend_api_key.get_secret_value() if runtime_settings.resend_api_key else None,
         from_email=runtime_settings.invitation_from_email,
