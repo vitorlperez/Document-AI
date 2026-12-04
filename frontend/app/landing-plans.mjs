@@ -19,7 +19,7 @@ export const TRIAL_CTA = "Testar grátis por 14 dias"; // literal; o teste garan
 export const BUSINESS_TRIAL_CTA = "Testar com minha empresa";
 export const SALES_CTA = "Falar com vendas";
 /** Canal de vendas provisório: o mesmo contato público da página de privacidade. Trocar quando houver canal próprio. */
-export const SALES_HREF = "mailto:lagevitor.dev@gmail.com?subject=Arquivio%20para%20empresas";
+export const SALES_HREF = "mailto:contato@arquivio.com.br?subject=Arquivio%20para%20empresas";
 
 /** @type {{ key: PlanKey; kind: AccountKind; name: string; audience: string; monthly: number; annual: number; seatsIncluded: number; seatsMax: number; extraSeatMonthly: number | null; extraSeatAnnual: number | null; limits: { documents: number; questionsPerMonth: number; sources: number; sourcesNote: string; spaces: number; automations: number; apiKeys: number; mcp: boolean; auditDays: number | null; support: string } }[]} */
 export const PLANS = [
