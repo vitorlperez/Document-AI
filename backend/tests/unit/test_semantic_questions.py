@@ -183,13 +183,13 @@ def test_retrieval_quality_fixture_covers_mixed_topics_and_abstention(session: S
 
 
 @pytest.mark.parametrize("question", [
-    "What is Vitor Perez's birth date?",
-    "What is Vitor Perez's birthday?",
-    "What year was Vitor Perez born?",
+    "What is Alex Moreira's birth date?",
+    "What is Alex Moreira's birthday?",
+    "What year was Alex Moreira born?",
 ])
 def test_exact_entity_match_does_not_answer_fact_absent_from_that_document(session: Session, question: str) -> None:
     org, user, folder = context(session)
-    profile = chunk(session, org, folder, name="Vitor-profile.pdf", text="Vitor Perez is a product engineer.", embedding=[0, 1])
+    profile = chunk(session, org, folder, name="Alex-profile.pdf", text="Alex Moreira is a product engineer.", embedding=[0, 1])
     provider = FakeProvider({question: [1, 0], profile.text: [0, 1]})
 
     result = ask(session, provider, org, user, folder, question)
@@ -321,7 +321,7 @@ def test_fixed_evaluation_fixture_requires_the_expected_citation(session: Sessio
 def test_document_inventory_uses_one_scoped_evidence_per_document_without_question_embedding(session: Session) -> None:
     org, user, folder = context(session)
     first = chunk(session, org, folder, name="Discovery notes.pdf", text="Discovery workshop notes.")
-    second = chunk(session, org, folder, name="Profile.pdf", text="Vitor Perez profile.")
+    second = chunk(session, org, folder, name="Profile.pdf", text="Alex Moreira profile.")
     other_folder = WorkspaceFolder(
         organization_id=org.id,
         source_id=folder.source_id,
@@ -472,13 +472,13 @@ def test_identical_excerpts_from_distinct_documents_remain_available_for_citatio
 def test_distinctive_exact_name_rescues_evidence_with_generic_question_terms(session: Session) -> None:
     org, user, folder = context(session)
     chunk(session, org, folder, name="General notes.pdf", text="Generic text.", embedding=[1.0, 0.0])
-    profile = chunk(session, org, folder, name="Profile.pdf", text="Vitor Perez is a product engineer.", embedding=[0.0, 1.0])
+    profile = chunk(session, org, folder, name="Profile.pdf", text="Alex Moreira is a product engineer.", embedding=[0.0, 1.0])
     provider = FakeProvider(
-        {"Temos informações sobre o Vitor?": [1.0, 0.0]},
-        answer="Há informações sobre Vitor Perez no perfil citado.",
+        {"Temos informações sobre o Moreira?": [1.0, 0.0]},
+        answer="Há informações sobre Alex Moreira no perfil citado.",
     )
 
-    result = ask(session, provider, org, user, folder, "Temos informações sobre o Vitor?")
+    result = ask(session, provider, org, user, folder, "Temos informações sobre o Moreira?")
 
     assert result.retrieval_status == RETRIEVAL_STATUS_SUFFICIENT
     assert result.citations[0].document_id == profile.document_id
@@ -487,10 +487,10 @@ def test_distinctive_exact_name_rescues_evidence_with_generic_question_terms(ses
 
 def test_substring_match_is_not_treated_as_a_distinctive_exact_name(session: Session) -> None:
     org, user, folder = context(session)
-    chunk(session, org, folder, name="Profile.pdf", text="Vitoria is unrelated.", embedding=[0.0, 1.0])
-    provider = FakeProvider({"Temos informações sobre Vitor?": [1.0, 0.0]})
+    chunk(session, org, folder, name="Profile.pdf", text="Moreirada is unrelated.", embedding=[0.0, 1.0])
+    provider = FakeProvider({"Temos informações sobre Moreira?": [1.0, 0.0]})
 
-    result = ask(session, provider, org, user, folder, "Temos informações sobre Vitor?")
+    result = ask(session, provider, org, user, folder, "Temos informações sobre Moreira?")
 
     assert (result.answer, result.retrieval_status) == (None, RETRIEVAL_STATUS_BELOW_THRESHOLD)
     assert provider.answer_calls == []

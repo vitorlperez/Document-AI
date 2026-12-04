@@ -31,7 +31,7 @@ QUESTION = "Quais arquivos temos nessa pasta e me de uma explicacao resumida sob
 
 # The wall of text of the reported screenshot: Profile.pdf's first indexed chunk.
 PROFILE_CHUNK = (
-    "Contact candidate@example.com perez-example-candidate (LinkedIn) Top Skills Grafana LLM Generative AI "
+    "Contact candidate@example.com moreira-example-candidate (LinkedIn) Top Skills Grafana LLM Generative AI "
     "Languages Inglês (Full Professional) Certifications Python & MySQL Git completo: Do básico ao avançado "
     "Alex Moreira Software Engineer | Back-end | Python | LLM's | Generative AI | Django | Fast API | AWS | "
     "CI/CD Recife, Pernambuco, Brazil Summary I am a Full Stack Software Engineer with 5 years of experience "

@@ -191,7 +191,7 @@ def test_unmentioned_profile_question_keeps_sources_when_answer_provider_times_o
     scope, user, _profile_node, profile_document = _profile_library(semantic_session)
     provider = IntentProvider(
         intent=_intent("ask_content", target="library", tool="retrieve_evidence"),
-        vectors={"O que sabemos sobre o Vitor?": [0.0, 1.0]},
+        vectors={"O que sabemos sobre o Alex?": [0.0, 1.0]},
     )
 
     def timed_out_answer(*, question, evidence):
@@ -199,7 +199,7 @@ def test_unmentioned_profile_question_keeps_sources_when_answer_provider_times_o
 
     monkeypatch.setattr(provider, "answer", timed_out_answer)
     result, _tools, _references = _run(
-        semantic_session, provider, scope, user, "O que sabemos sobre o Vitor?", mentions=[],
+        semantic_session, provider, scope, user, "O que sabemos sobre o Alex?", mentions=[],
     )
 
     assert result.answer and len(result.answer) < 250
