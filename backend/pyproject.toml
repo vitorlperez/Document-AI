@@ -9,6 +9,9 @@ dependencies = [
   "cryptography>=50,<51",
   "email-validator>=2.3,<3",
   "fastapi>=0.115,<1",
+  # fastapi 0.165 chama opentelemetry._logs.get_logger com argumentos posicionais e a otel-api 1.46
+  # os trocou por keyword-only; remover este limite quando o fastapi corrigir.
+  "opentelemetry-api>=1.44,<1.46",
   "httpx>=0.28,<1",
   "mcp>=2.2,<3",
   "pyjwt[crypto]>=2.9,<3",
