@@ -27,10 +27,11 @@ import secrets
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from hashlib import scrypt, sha256
 from urllib.parse import quote
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import case, delete, select, update
 from sqlalchemy.exc import IntegrityError
@@ -49,6 +50,7 @@ from app.identity.models import (
     AuthIdentity,
     LocalAuthToken,
     LocalCredential,
+    LocalDevice,
     LocalLoginFailure,
     User,
 )
@@ -75,6 +77,8 @@ GLOBAL_WINDOW = timedelta(hours=24)
 GLOBAL_THRESHOLD = 20  # failures per account in the window, from ANY client, before the account-wide delay starts
 GLOBAL_BASE = timedelta(minutes=1)
 GLOBAL_MAX = timedelta(minutes=15)
+DEVICE_TTL = timedelta(days=180)
+MAX_DEVICES_PER_USER = 10
 _SCRYPT_SLOTS = threading.BoundedSemaphore(4)  # each hash takes 32 MiB; bound the concurrent ones
 _SCRYPT_WAIT_SECONDS = 5
 
@@ -156,6 +160,11 @@ def _client_hash(ip_address: str | None) -> str:
     return sha256(client.encode()).hexdigest()
 
 
+def _capped_delay(base: timedelta, over: int, cap: timedelta) -> timedelta:
+    """``base * 2**over`` capped at ``cap``; the exponent is bounded first so it can never overflow a timedelta."""
+    return min(base * 2 ** max(0, min(over, 6)), cap)
+
+
 class _InlineExecutor:
     """Runs e-mail jobs synchronously (tests); production uses a small thread pool off the request path."""
 
@@ -169,6 +178,7 @@ def _aware(value: datetime) -> datetime:
 
 class LocalAuthGateway:
     provider = "local"
+    supports_device_tokens = True  # the password route passes the device cookie only to gateways that say so
 
     def __init__(self, *, session_factory, email_delivery=None, app_url: str = "", executor=None):
         self._session_factory = session_factory
@@ -349,9 +359,23 @@ class LocalAuthGateway:
         return until is not None and _aware(until) > now
 
     @staticmethod
-    def _record_failure(session: Session, user_id: UUID, client: str, now: datetime) -> None:
-        """Atomic ``failed_attempts = failed_attempts + 1``; delays double from the threshold, capped."""
+    def _record_failure(session: Session, user_id: UUID, client: str, now: datetime, *, count_global: bool = True) -> None:
+        """Atomic counters, account layer first; delays use a bounded exponent so nothing here can raise and roll back."""
         where = (LocalLoginFailure.user_id == user_id, LocalLoginFailure.client_hash == client)
+        if count_global:
+            # Account-wide layer: changing address never resets it. Atomic, windowed counter (24 h).
+            stale = (LocalCredential.global_window_started_at.is_(None)) | (
+                LocalCredential.global_window_started_at <= now - GLOBAL_WINDOW
+            )
+            total = session.execute(
+                update(LocalCredential).where(LocalCredential.user_id == user_id).values(
+                    global_failures=case((stale, 1), else_=LocalCredential.global_failures + 1),
+                    global_window_started_at=case((stale, now), else_=LocalCredential.global_window_started_at),
+                ).returning(LocalCredential.global_failures)
+            ).scalar() or 1
+            if total >= GLOBAL_THRESHOLD:
+                delay = _capped_delay(GLOBAL_BASE, total - GLOBAL_THRESHOLD, GLOBAL_MAX)
+                session.execute(update(LocalCredential).where(LocalCredential.user_id == user_id).values(global_locked_until=now + delay))
         step = update(LocalLoginFailure).where(*where).values(
             failed_attempts=LocalLoginFailure.failed_attempts + 1, updated_at=now
         ).returning(LocalLoginFailure.failed_attempts)
@@ -364,28 +388,47 @@ class LocalAuthGateway:
             except IntegrityError:
                 count = session.execute(step).scalar() or 1
         if count >= BACKOFF_THRESHOLD:
-            delay = min(BACKOFF_BASE * 2 ** (count - BACKOFF_THRESHOLD), BACKOFF_MAX)
+            delay = _capped_delay(BACKOFF_BASE, count - BACKOFF_THRESHOLD, BACKOFF_MAX)
             session.execute(update(LocalLoginFailure).where(*where).values(locked_until=now + delay))
-        # Account-wide layer: changing address never resets it. Atomic, windowed counter (24 h).
-        stale = (LocalCredential.global_window_started_at.is_(None)) | (
-            LocalCredential.global_window_started_at <= now - GLOBAL_WINDOW
+
+    # -- device cookie ------------------------------------------------------------------------
+    @staticmethod
+    def _device_id(session: Session, user_id: UUID, token: str | None, now: datetime) -> UUID | None:
+        """The device id if ``token`` is a live, unexpired device cookie of THIS account; otherwise ``None``."""
+        if not token or len(token) > 100:
+            return None
+        raw_id, _, secret = token.partition(".")
+        try:
+            device_id = UUID(raw_id)
+        except ValueError:
+            return None
+        row = session.get(LocalDevice, device_id)
+        if row is None or row.user_id != user_id or _aware(row.expires_at) <= now or not secret:
+            return None
+        return device_id if hmac.compare_digest(row.secret_hash, sha256(secret.encode()).hexdigest()) else None
+
+    @staticmethod
+    def _issue_device(session: Session, user_id: UUID, now: datetime) -> str:
+        secret = secrets.token_urlsafe(32)
+        device = LocalDevice(
+            id=uuid4(), user_id=user_id, secret_hash=sha256(secret.encode()).hexdigest(), expires_at=now + DEVICE_TTL
         )
-        total = session.execute(
-            update(LocalCredential).where(LocalCredential.user_id == user_id).values(
-                global_failures=case((stale, 1), else_=LocalCredential.global_failures + 1),
-                global_window_started_at=case((stale, now), else_=LocalCredential.global_window_started_at),
-            ).returning(LocalCredential.global_failures)
-        ).scalar() or 1
-        if total >= GLOBAL_THRESHOLD:
-            delay = min(GLOBAL_BASE * 2 ** min(total - GLOBAL_THRESHOLD, 16), GLOBAL_MAX)
-            session.execute(update(LocalCredential).where(LocalCredential.user_id == user_id).values(global_locked_until=now + delay))
+        session.add(device)
+        session.flush()
+        stale = session.scalars(
+            select(LocalDevice.id).where(LocalDevice.user_id == user_id).order_by(LocalDevice.created_at.desc(), LocalDevice.id).offset(MAX_DEVICES_PER_USER)
+        ).all()
+        if stale:
+            session.execute(delete(LocalDevice).where(LocalDevice.id.in_(stale)))
+        return f"{device.id}.{secret}"
 
     # -- Protocol -----------------------------------------------------------------------------
-    def authenticate_password(self, *, email: str, password: str, ip_address: str | None, user_agent: str | None):
+    def authenticate_password(
+        self, *, email: str, password: str, ip_address: str | None, user_agent: str | None, device_token: str | None = None
+    ):
         if len(password.encode("utf-8")) > MAX_PASSWORD_BYTES:
             raise AuthenticationRejected(GENERIC_REJECTION)
         email = canonical_email(email)
-        client = _client_hash(ip_address)
         with self._transaction() as session:
             found = self._credential_for_email(session, email, lock=True)
             now = datetime.now(UTC)
@@ -393,22 +436,29 @@ class LocalAuthGateway:
                 verify_password(password, _dummy_password_hash())
                 raise AuthenticationRejected(GENERIC_REJECTION)
             user, credential = found
-            # Backoff is per (account, client address): an attacker delays only themselves, never the owner
-            # elsewhere. A backed-off client still pays one scrypt and gets the wrong-password answer.
+            # Layers: per (account, client) always; account-wide only for clients without a valid device cookie of
+            # this account. A known device is judged on its own counters, so an attacker rotating addresses can
+            # neither lock the owner out nor slow the owner's browser. A backed-off request still pays one scrypt
+            # and gets the wrong-password answer.
+            device_id = self._device_id(session, user.id, device_token, now)
+            client = f"dev:{device_id}" if device_id else _client_hash(ip_address)
             backed_off = self._is_backed_off(session, user.id, client, now) or (
-                credential.global_locked_until is not None and _aware(credential.global_locked_until) > now
+                device_id is None and credential.global_locked_until is not None and _aware(credential.global_locked_until) > now
             )
             matches = verify_password(password, credential.password_hash if not backed_off else _dummy_password_hash())
             if backed_off or not matches:
                 if not backed_off:
-                    self._record_failure(session, user.id, client, now)
+                    self._record_failure(session, user.id, client, now, count_global=device_id is None)
                     session.commit()
                 raise AuthenticationRejected(GENERIC_REJECTION)
             session.execute(delete(LocalLoginFailure).where(LocalLoginFailure.user_id == user.id, LocalLoginFailure.client_hash == client))
             credential.global_failures, credential.global_window_started_at, credential.global_locked_until = 0, None, None
             if credential.email_verified_at is None:
                 return self._send_verification(session, user)
-            return self._ensure_identity(session, user)
+            identity = self._ensure_identity(session, user)
+            if device_id is None:
+                identity = replace(identity, device_token=self._issue_device(session, user.id, now))
+            return identity
 
     def register_account(self, *, email: str, ip_address: str | None, user_agent: str | None) -> None:
         """Same work and same answer whether or not the address exists: the owner gets a password-setting code."""
@@ -447,13 +497,19 @@ class LocalAuthGateway:
 
     def verify_email(self, *, token: str, code: str, ip_address: str | None, user_agent: str | None):
         with self._transaction() as session:
+            # Same lock order as login (credential, then token) so the two can never deadlock.
+            owner = session.scalar(select(LocalAuthToken.user_id).where(LocalAuthToken.selector == token, LocalAuthToken.purpose == "verify"))
+            if owner is not None:
+                session.execute(select(LocalCredential.user_id).where(LocalCredential.user_id == owner).with_for_update())
             row = self._consume_code(session, token, "verify", code, _BAD_CODE)
             user = session.get(User, row.user_id)
             credential = session.get(LocalCredential, row.user_id)
             if user is None or credential is None:
                 raise AuthenticationRejected(_BAD_CODE)
             credential.email_verified_at = datetime.now(UTC)
-            return self._ensure_identity(session, user)
+            identity = self._ensure_identity(session, user)
+            # The pending cookie exists only after a correct password, so this browser has just proven the account.
+            return replace(identity, device_token=self._issue_device(session, user.id, datetime.now(UTC)))
 
     def resend_verification(self, *, verification_id: str) -> None:
         try:
@@ -489,6 +545,7 @@ class LocalAuthGateway:
             credential.password_hash = hash_password(password)
             credential.updated_at = datetime.now(UTC)
             session.execute(delete(LocalLoginFailure).where(LocalLoginFailure.user_id == user.id))
+            session.execute(delete(LocalDevice).where(LocalDevice.user_id == user.id))  # a reset forgets every browser
             credential.global_failures, credential.global_window_started_at, credential.global_locked_until = 0, None, None
             if credential.email_verified_at is None:
                 credential.email_verified_at = datetime.now(UTC)  # the code reached the mailbox

@@ -4,7 +4,7 @@ import base64
 import json
 import math
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 
@@ -54,6 +54,8 @@ class VerifiedIdentity:
     subject: str
     email: str
     provider_session_id: str | None = None
+    # Local provider only: a freshly issued device-cookie value for the route to set (never compared or printed).
+    device_token: str | None = field(default=None, compare=False, repr=False)
 
 
 def workos_session_id(access_token: str | None) -> str | None:

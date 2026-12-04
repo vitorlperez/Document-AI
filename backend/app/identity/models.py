@@ -97,4 +97,20 @@ class LocalLoginFailure(Base):
     )
 
 
+class LocalDevice(Base):
+    """Known browser of an account (device cookie): exempt from the account-wide failure delay, never from its own."""
+
+    __tablename__ = "local_devices"
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    secret_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), default=lambda: datetime.now(UTC)
+    )
+
+
 Index("uq_local_auth_tokens_user_purpose", LocalAuthToken.user_id, LocalAuthToken.purpose, unique=True)

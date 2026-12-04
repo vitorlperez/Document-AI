@@ -118,6 +118,8 @@ def current_user(request: Request, session: Session = Depends(database_session))
 
 
 PENDING_VERIFICATION_COOKIE = "document_intelligence_pending_verification"
+DEVICE_COOKIE = "document_intelligence_device"
+DEVICE_COOKIE_MAX_AGE = 180 * 24 * 3600
 
 
 class PasswordInput(BaseModel):
@@ -194,6 +196,8 @@ def _custom_auth_result(request: Request, session: Session, result, return_to: s
     destination = f"{settings.public_app_url.rstrip('/')}{safe_return}" if safe_return else f"{settings.public_app_url.rstrip('/')}/login"
     response = JSONResponse({"status": "authenticated", "redirect_url": destination})
     response.set_cookie(settings.auth_session_cookie_name, raw_session, httponly=True, secure=settings.environment != "development", samesite="lax", max_age=settings.auth_session_ttl_hours * 3600)
+    if getattr(result, "device_token", None):  # local provider: remember this browser for the failure-delay exemption
+        response.set_cookie(DEVICE_COOKIE, result.device_token, httponly=True, secure=settings.environment != "development", samesite="lax", max_age=DEVICE_COOKIE_MAX_AGE)
     for cookie in (PENDING_VERIFICATION_COOKIE, CONTEXT_COOKIE, settings.auth_login_state_cookie_name, "document_intelligence_return_to", "document_intelligence_force_reauthentication"):
         response.delete_cookie(cookie)
     return response
@@ -213,7 +217,9 @@ def _gateway_call(operation, **kwargs):
 @router.post("/auth/password")
 def password_login(payload: PasswordInput, request: Request, session: Session = Depends(database_session)) -> Response:
     _limit_auth(request, str(payload.email))
-    result = _gateway_call(request.app.state.auth_gateway.authenticate_password, email=str(payload.email), password=_password(payload.password), ip_address=auth_client_ip(request), user_agent=request.headers.get("user-agent"))
+    gateway = request.app.state.auth_gateway
+    extra = {"device_token": request.cookies.get(DEVICE_COOKIE)} if getattr(gateway, "supports_device_tokens", False) else {}
+    result = _gateway_call(gateway.authenticate_password, email=str(payload.email), password=_password(payload.password), ip_address=auth_client_ip(request), user_agent=request.headers.get("user-agent"), **extra)
     return _custom_auth_result(request, session, result, payload.return_to)
 
 

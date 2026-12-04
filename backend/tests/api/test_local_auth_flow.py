@@ -10,6 +10,7 @@ from sqlalchemy.pool import StaticPool
 from app.access.ratelimit import InMemoryRateLimiter
 from app.core.config import Settings
 from app.core.models import Base
+from app.identity.auth import AuthenticationRejected
 from app.identity.local_gateway import LocalAuthGateway, _InlineExecutor
 
 URL = "postgresql+psycopg://test_user:not-a-secret@localhost:5432/test_db"
@@ -89,3 +90,22 @@ def test_resend_verification_works_through_the_route(local_api):
     assert client.post("/auth/verify-email/resend").json() == {"status": "sent"}  # was 400: id lacked the route's prefix
     code = re.search(r"é (\d{6})", email.messages[0]).group(1)
     assert client.post("/auth/verify-email", json={"code": code}).json()["status"] == "authenticated"
+
+
+def test_login_sets_a_device_cookie_that_survives_an_account_wide_delay(local_api):
+    client, _ = local_api
+    gateway = client.app.state.auth_gateway
+    gateway.create_account(email="owner@example.com", password="a long enough passphrase", verified=True)
+    first = client.post("/auth/password", json={"email": "owner@example.com", "password": "a long enough passphrase"})
+    cookie = first.headers["set-cookie"]
+    assert "document_intelligence_device=" in cookie and "HttpOnly" in cookie and "SameSite=lax" in cookie and "Max-Age=15552000" in cookie
+    device = client.cookies.get("document_intelligence_device")
+    assert device
+    client.cookies.clear()
+    for n in range(119):  # attacker with rotating addresses; each attempt is a 400
+        with pytest.raises(AuthenticationRejected):
+            gateway.authenticate_password(email="owner@example.com", password="wrong password!!", ip_address=f"10.0.{n}.1", user_agent=None)
+    assert client.post("/auth/password", json={"email": "owner@example.com", "password": "a long enough passphrase"}).status_code == 400
+    client.cookies.set("document_intelligence_device", device)
+    assert client.post("/auth/password", json={"email": "owner@example.com", "password": "a long enough passphrase"}).json()["status"] == "authenticated"
+    assert client.get("/me").status_code == 200

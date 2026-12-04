@@ -24,6 +24,16 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
     )
     op.create_table(
+        "local_devices",
+        sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
+        sa.Column("user_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("secret_hash", sa.String(64), nullable=False),
+        sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
+        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
+    )
+    op.create_index("ix_local_devices_user_id", "local_devices", ["user_id"])
+    op.create_table(
         "local_login_failures",
         sa.Column("user_id", postgresql.UUID(as_uuid=True), primary_key=True),
         sa.Column("client_hash", sa.String(64), primary_key=True),
@@ -55,5 +65,6 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_table("local_login_failures")
+    op.drop_table("local_devices")
     op.drop_table("local_auth_tokens")
     op.drop_table("local_credentials")

@@ -1,6 +1,7 @@
 import logging
 import re
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, select
@@ -27,6 +28,7 @@ from app.identity.models import (
     AuthIdentity,
     LocalAuthToken,
     LocalCredential,
+    LocalDevice,
     LocalLoginFailure,
     User,
     UserSession,
@@ -368,3 +370,112 @@ def test_secrets_are_never_logged_and_unconfigured_email_never_changes_the_answe
     silent = LocalAuthGateway(session_factory=factory, email_delivery=None, executor=_InlineExecutor())
     silent.register_account(email="x@example.test", ip_address=None, user_agent=None)  # same 200, error is logged
     assert "no e-mail delivery configured" in caplog.text
+
+
+def lock_account_globally(gateway, email="owner@example.test", requests=119):
+    for n in range(requests):
+        with pytest.raises(AuthenticationRejected):
+            gateway.authenticate_password(email=email, password="wrong password!!", ip_address=f"10.{n // 250}.{n % 250}.1", user_agent=None)
+
+
+def known_device(gateway, ip="198.51.100.7"):
+    """Log in once and return the device cookie value the route would set."""
+    identity = gateway.authenticate_password(email="owner@example.test", password=PASSWORD, ip_address=ip, user_agent=None)
+    assert identity.device_token and identity.device_token not in repr(identity)
+    return identity.device_token
+
+
+def test_failure_path_never_overflows_and_counters_persist_after_200_failures(env):
+    gateway, factory, _ = env
+    user_id = mint(gateway)
+    with factory() as session:
+        for _ in range(200):
+            LocalAuthGateway._record_failure(session, user_id, "same-ip", datetime.now(UTC))
+        session.commit()
+    with factory() as session:
+        failure = session.scalars(select(LocalLoginFailure)).one()
+        credential = session.scalars(select(LocalCredential)).one()
+        assert failure.failed_attempts == 200 and credential.global_failures == 200
+        assert _aware(failure.locked_until) - datetime.now(UTC) <= timedelta(minutes=15)
+        assert _aware(credential.global_locked_until) - datetime.now(UTC) <= timedelta(minutes=15)
+    with pytest.raises(AuthenticationRejected):  # still the generic answer, not a 500
+        gateway.authenticate_password(email="owner@example.test", password="wrong password!!", ip_address="203.0.113.1", user_agent=None)
+
+
+def test_owner_with_device_cookie_is_not_blocked_by_an_attacker_rotating_addresses(env):
+    gateway, factory, _ = env
+    mint(gateway)
+    device = known_device(gateway)
+    lock_account_globally(gateway)  # 119 requests from rotating IPs: the account-wide layer engages
+    with factory() as session:
+        assert session.scalars(select(LocalCredential)).one().global_locked_until is not None
+    with pytest.raises(AuthenticationRejected):  # a stranger (no cookie), even with the right password
+        gateway.authenticate_password(email="owner@example.test", password=PASSWORD, ip_address="192.0.2.50", user_agent=None)
+    owner = gateway.authenticate_password(
+        email="owner@example.test", password=PASSWORD, ip_address="192.0.2.51", user_agent=None, device_token=device
+    )
+    assert owner.provider == "local" and owner.device_token is None  # known device: no new cookie
+
+
+def test_device_cookie_of_another_account_or_tampered_does_not_exempt(env):
+    gateway, _, _ = env
+    mint(gateway)
+    mint(gateway, email="other@example.test")
+    other = gateway.authenticate_password(email="other@example.test", password=PASSWORD, ip_address="198.51.100.9", user_agent=None).device_token
+    own = known_device(gateway)
+    lock_account_globally(gateway)
+    device_id, secret = own.split(".")
+    for bad in (other, f"{device_id}.{secret[:-1]}x", f"{device_id}.", "garbage", f"{uuid4()}.{secret}", "x" * 500):
+        with pytest.raises(AuthenticationRejected):
+            gateway.authenticate_password(email="owner@example.test", password=PASSWORD, ip_address="192.0.2.60", user_agent=None, device_token=bad)
+
+
+def test_known_device_has_its_own_backoff_and_does_not_feed_the_account_layer(env):
+    gateway, factory, _ = env
+    mint(gateway)
+    device = known_device(gateway)
+    for _ in range(5):
+        with pytest.raises(AuthenticationRejected):
+            gateway.authenticate_password(email="owner@example.test", password="wrong password!!", ip_address="192.0.2.70", user_agent=None, device_token=device)
+    with factory() as session:
+        assert session.scalars(select(LocalCredential)).one().global_failures == 0
+        failure = session.scalars(select(LocalLoginFailure)).one()
+        assert failure.client_hash.startswith("dev:") and failure.locked_until is not None
+    with pytest.raises(AuthenticationRejected):  # this device is backed off, even with the right password
+        gateway.authenticate_password(email="owner@example.test", password=PASSWORD, ip_address="192.0.2.70", user_agent=None, device_token=device)
+
+
+def test_device_expires_and_a_password_reset_forgets_every_device(env):
+    gateway, factory, email = env
+    mint(gateway)
+    device = known_device(gateway)
+    lock_account_globally(gateway)
+    with factory() as session:
+        row = session.scalars(select(LocalDevice)).one()
+        row.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        session.commit()
+    with pytest.raises(AuthenticationRejected):
+        gateway.authenticate_password(email="owner@example.test", password=PASSWORD, ip_address="192.0.2.80", user_agent=None, device_token=device)
+    fresh = known_device_after_unlock(gateway, factory)
+    token = reset_token(gateway, email)
+    gateway.confirm_password_reset(token=token, password="a brand new passphrase")
+    with factory() as session:
+        assert session.scalars(select(LocalDevice)).all() == []
+    assert fresh  # (cookie issued before the reset is now dead; the row is gone)
+
+
+def known_device_after_unlock(gateway, factory):
+    with factory() as session:
+        credential = session.scalars(select(LocalCredential)).one()
+        credential.global_locked_until = None
+        session.commit()
+    return known_device(gateway, ip="198.51.100.77")
+
+
+def test_verification_issues_a_device_cookie(env):
+    gateway, _, email = env
+    mint(gateway, verified=False)
+    pending = login(gateway)
+    code = re.search(r"é (\d{6})", email.messages[-1]["text"]).group(1)
+    identity = gateway.verify_email(token=pending.token, code=code, ip_address=None, user_agent=None)
+    assert identity.device_token
