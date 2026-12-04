@@ -9,13 +9,6 @@ def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line("markers", "no_auto_spaces: the test builds its own Spaces; no fixture auto-enrolment")
 
 
-@pytest.fixture(autouse=True)
-def _workos_env_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
-    """AUTH_PROVIDER=workos in production requires WorkOS keys (ADR-0024); tests that build a production Settings get fakes."""
-    monkeypatch.setenv("WORKOS_API_KEY", "sk_test_unit_only_value")
-    monkeypatch.setenv("WORKOS_CLIENT_ID", "client_unit_only_value")
-
-
 @pytest.fixture(scope="session")
 def test_database_url() -> str:
     """Return the explicitly configured disposable PostgreSQL database URL.

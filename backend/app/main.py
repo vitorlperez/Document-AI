@@ -141,6 +141,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.auth_verification_secret = secrets.token_urlsafe(32)
     app.state.settings = runtime_settings
     app.state.rate_limiter = RedisRateLimiter(redis.Redis.from_url(runtime_settings.redis_url, socket_timeout=1, socket_connect_timeout=1))
+    if runtime_settings.auth_provider == "workos" and runtime_settings.environment.strip().lower() == "production":
+        workos_key = runtime_settings.workos_api_key.get_secret_value().strip() if runtime_settings.workos_api_key else ""
+        missing = [name for name, value in (("WORKOS_API_KEY", workos_key),
+                                            ("WORKOS_CLIENT_ID", (runtime_settings.workos_client_id or "").strip())) if not value]
+        if missing:
+            raise RuntimeError(f"AUTH_PROVIDER=workos in production requires {' and '.join(missing)}")
     app.state.auth_gateway = WorkOSAuthKitGateway(
         api_key=runtime_settings.workos_api_key.get_secret_value() if runtime_settings.workos_api_key else None,
         client_id=runtime_settings.workos_client_id,

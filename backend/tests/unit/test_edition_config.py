@@ -33,14 +33,13 @@ def test_self_host_rejects_stripe():
              stripe_webhook_secret="whsec_x")
 
 
-def test_workos_in_production_requires_keys():
-    with pytest.raises(ValidationError, match="WORKOS_API_KEY and WORKOS_CLIENT_ID"):
-        make(environment="production", **PROXY)
+def test_production_settings_without_workos_keys_builds():
+    """Worker, Beat, MCP and scripts load Settings in production without WorkOS keys."""
+    assert make(environment="production", **PROXY).auth_provider == "workos"
 
 
-def test_workos_in_production_ok_with_keys():
-    s = make(environment="production", workos_api_key="sk_test_unit", workos_client_id="client_unit", **PROXY)
-    assert s.auth_provider == "workos"
+def test_self_host_accepts_empty_billing_provider():
+    assert make(deployment_mode="self_host", billing_provider="").deployment_mode == "self_host"
 
 
 def test_self_host_local_without_billing_is_ok():

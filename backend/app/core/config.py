@@ -135,6 +135,8 @@ class Settings(BaseSettings):
         return self
 
     # Open-core editions (ADR-0024). Defaults keep the current cloud behaviour: WorkOS auth, Resend e-mail.
+    # The sender address of every e-mail adapter is invitation_from_email (no separate smtp_from).
+    # WorkOS keys are required only where the API builds its gateway (create_app), not on every Settings load.
     deployment_mode: Literal["cloud", "self_host"] = "cloud"
     auth_provider: Literal["workos", "local"] = "workos"
     email_provider: Literal["resend", "smtp", "log"] = "resend"
@@ -143,20 +145,13 @@ class Settings(BaseSettings):
     smtp_username: str | None = None
     smtp_password: SecretStr | None = None
     smtp_use_tls: bool = True
-    smtp_from: str | None = None
 
     @model_validator(mode="after")
     def validate_edition(self):
-        if self.deployment_mode == "self_host" and self.billing_provider.strip().lower() != "none":
+        if self.deployment_mode == "self_host" and self.billing_provider.strip().lower() not in {"", "none"}:
             raise ValueError("DEPLOYMENT_MODE=self_host requires BILLING_PROVIDER=none")
         if self.email_provider == "smtp" and not (self.smtp_host or "").strip():
             raise ValueError("EMAIL_PROVIDER=smtp requires SMTP_HOST")
-        if self.auth_provider == "workos" and self.environment.strip().lower() == "production":
-            required = {"WORKOS_API_KEY": self.workos_api_key, "WORKOS_CLIENT_ID": self.workos_client_id}
-            missing = [n for n, v in required.items()
-                       if not v or not (v.get_secret_value() if isinstance(v, SecretStr) else v).strip()]
-            if missing:
-                raise ValueError(f"AUTH_PROVIDER=workos in production requires {' and '.join(missing)}")
         return self
 
     workos_api_key: SecretStr | None = None
