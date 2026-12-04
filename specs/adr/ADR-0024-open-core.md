@@ -98,7 +98,7 @@ Regra: o **núcleo** funciona completo para uma pessoa ou um time pequeno. **ee*
 | Porta de billing, `NoBillingProvider`, `BillingService` | núcleo | backend/app/billing/provider.py, service.py | Inerte em self-host; não vale mover |
 | Adaptador e catálogo Stripe, script de sync | cloud (opcional) | backend/app/billing/stripe_provider.py, stripe_catalog.py, backend/scripts/stripe_sync_catalog.py | Nossa cobrança; extra `[cloud]` |
 | Resolvedor e guards de entitlements | núcleo | backend/app/entitlements/resolver.py, service.py | É onde a licença se pluga |
-| Comps / PlatformStaff | núcleo (inerte em self-host) | backend/app/entitlements/comps.py, backend/app/api/platform.py | O operador do self-host é o "staff" |
+| Comps / PlatformStaff | núcleo (o 1º login do self-host vira PlatformStaff admin) | backend/app/entitlements/comps.py, backend/app/api/platform.py | O operador do self-host é o "staff" |
 | Verificação de licença | **ee** (novo) | backend/ee/license/ | Chave e contagem de usuários |
 | Landing, planos, termos, privacidade | cloud (oculto em self-host) | frontend/app/landing-page.tsx, business-landing.tsx, landing-plans.mjs, termos/, privacidade/ | Preços e textos jurídicos são do nosso serviço |
 | UI de plano/checkout | cloud (oculto em self-host) | frontend/app/product/plan-ui.tsx, plan-model.ts | Sem billing, não há o que mostrar |
@@ -139,8 +139,11 @@ smtp_password: SecretStr | None = None
 smtp_use_tls: bool = True                                  # login sem TLS é recusado (exceto porta 465)
 # o remetente de todos os adaptadores é invitation_from_email (não há smtp_from)
 enterprise_license: SecretStr | None = None
-# validadores: auth_provider=="workos" em produção exige WORKOS_API_KEY/CLIENT_ID;
-#              deployment_mode=="self_host" recusa billing_provider != "none".
+bootstrap_admin_email: str | None = None                   # obrigatório em self_host: único e-mail que vira o 1º admin
+# validadores de Settings: self_host exige billing_provider "none", auth_provider "local" e BOOTSTRAP_ADMIN_EMAIL;
+#   smtp exige host e remetente; login SMTP sem TLS é recusado (exceto 465); email_provider=log é recusado em cloud
+#   produção. As chaves WorkOS NÃO são validadas em Settings (derrubaria Worker/MCP/scripts): a checagem fica em
+#   build_auth_gateway, no boot da API.
 ```
 
 ```python
@@ -162,8 +165,9 @@ def build_auth_gateway(settings: Settings, session_factory, email: EmailDelivery
     # outro nome -> registro preenchido por ee/ ("oidc"); desconhecido -> ValueError no boot.
 ```
 
-- **Auth local (núcleo):** `LocalAuthGateway` com as tabelas `local_credentials(user_id PK/FK, password_hash, updated_at)` e `local_auth_tokens` (códigos de verificação/reset de 6 dígitos guardados como hash, com TTL). Hash `hashlib.scrypt` da stdlib (n=2**15, r=8, p=1, salt de 16 bytes; sem dependência nova). Emite `VerifiedIdentity(provider="local", provider_subject=str(user_id))`, então `IdentityService.establish_identity` (identity/auth.py:231), sessões e convites não mudam. Com `email_provider=log` a verificação é dispensada e o código sai no log; documentar como "só para instância de uma pessoa".
-- **Bootstrap (implementado):** em `self_host`, o primeiro login verificado vira `PlatformStaff` admin (lock consultivo do Postgres: dois primeiros logins simultâneos geram um só admin); depois disso `/auth/register` só aceita e-mail com convite pendente válido, senão 403 genérico. Sempre fechada após o 1º (sem a opção `self_host_signup`); o aceite do convite segue o fluxo atual. O MCP resolve o sujeito pelo `auth_provider` configurado.
+- **Auth local (núcleo):** `LocalAuthGateway` com as tabelas `local_credentials(user_id PK/FK, password_hash, updated_at)` e `local_auth_tokens` (códigos de verificação/reset de 6 dígitos guardados como hash, com TTL). Hash `hashlib.scrypt` da stdlib (n=2**15, r=8, p=1, salt de 16 bytes; sem dependência nova). Emite `VerifiedIdentity(provider="local", provider_subject=str(user_id))`, então `IdentityService.establish_identity` (identity/auth.py:231), sessões e convites não mudam. Com `email_provider=log` os e-mails (códigos, links de reset e convites) vão para o log; só para instância de uma pessoa.
+- **Bootstrap (implementado):** um marcador único e irreversível, `instance_settings.bootstrap_completed_at` (tabela singleton, migração `20261024_0043`; preenchida na migração se já existir admin), decide tudo e é gravado dentro do lock consultivo do Postgres, na mesma transação do `PlatformStaff` (dois primeiros logins simultâneos geram um só admin; depois do marcador não há lock). Antes dele, só `BOOTSTRAP_ADMIN_EMAIL` (obrigatório em `self_host`) pode se inscrever sem convite e virar o 1º admin (upsert/reativação da linha `PlatformStaff`); banco com outros usuários e sem marcador (upgrade) nunca promove por login: só `scripts/platform_admin.py grant-staff --role admin`, que também grava o marcador. Depois do marcador a instância é só por convite para sempre, mesmo que o admin seja rebaixado, desativado ou apagado. `/auth/register` responde sempre o mesmo 200 `registration_pending` e, sem convite pendente, não envia nada; a cada login, conta sem membership precisa de convite pendente válido, de ser `BOOTSTRAP_ADMIN_EMAIL` (antes do marcador) ou de ser staff. `self_host` exige `auth_provider=local` até o OIDC do `ee/` trazer o seu próprio portão.
+- **MCP no self-host:** com `auth_provider=local` o MCP recusa o verificador OAuth externo (não existe servidor de autorização local; um `sub` de emissor externo nunca é casado com o id de um usuário local) e funciona só com a chave estática de organização (`MCP_STATIC_KEY_ENABLED`). Com `workos` nada muda.
 - **Auth local, decisões já implementadas:** senha com `scrypt` da stdlib; backoff de falhas em duas camadas (por conta+cliente e global da conta, janela de 24 h) com cookie de dispositivo que isenta o navegador já confirmado; e-mail por `smtp` ou `log`, e o `log` é recusado no boot em `deployment_mode=cloud` com `environment=production`.
 - **OIDC/SAML (ee):** `ee/auth/oidc.py` registra `auth_provider="oidc"` (authorization code + PKCE com `pyjwt`, já usado em mcp_server/auth.py:49). Só ativa com licença que contenha `sso`.
 - **Billing desligável:** já existe. Falta só que `self_host` force `none`, que `GET /meta/edition` diga `billing_enabled=false` e que o frontend esconda planos e checkout.
