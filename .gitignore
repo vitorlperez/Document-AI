@@ -60,3 +60,5 @@ output/
 # Local onboarding captures; committed final QA evidence stays versioned
 /artifacts/onboarding/*.png
 /artifacts/*/qa/*.png
+
+.codex/hooks.json
