@@ -1,8 +1,8 @@
 # Request for Quotation: Google CASA Security Assessment (App Defense Alliance)
 
-**Applicant:** ArquivIO, operated by VL PEREZ LTDA (CNPJ 61.265.563/0001-04), R Virola 66, Dom Pedro I, Manaus/AM, Brazil, CEP 69040-360  
+**Applicant:** ArquivIO, operated by Exemplo Tecnologia LTDA (CNPJ 00.000.000/0001-00), Rua Exemplo, 100, São Paulo/SP, Brazil, CEP 00000-000  
 **Date:** October 13, 2026  
-**Contact:** Vitor Perez, Founder/CEO · lagevitor.dev@gmail.com  
+**Contact:** Alex Moreira, Founder/CEO · contato@example.com  
 **Reply requested by:** October 27, 2026
 
 ## 1. Company and application overview
@@ -173,14 +173,14 @@ We are flexible on dates in exchange for clear scope and pricing. We are compari
 
 Hello [Lab contact name],
 
-I am Vitor Perez, Founder/CEO at ArquivIO (operated by VL PEREZ LTDA, CNPJ 61.265.563/0001-04), a B2B document-intelligence SaaS based in Brazil. We need a CASA assessment and Letter of Assessment for Google's restricted scope verification (`drive.readonly`), and we are collecting quotes from a few authorized labs.
+I am Alex Moreira, Founder/CEO at ArquivIO (operated by Exemplo Tecnologia LTDA, CNPJ 00.000.000/0001-00), a B2B document-intelligence SaaS based in Brazil. We need a CASA assessment and Letter of Assessment for Google's restricted scope verification (`drive.readonly`), and we are collecting quotes from a few authorized labs.
 
 The attached RFQ describes our architecture, OAuth scope, data flows and existing security controls, and lists the questions we need answered: tier confirmation, price for the initial assessment and annual revalidation, what is included (retest rounds, self-scan acceptance), typical time to LOA, report format, payment terms and your earliest start date.
 
 Could you reply with a quote by October 27, 2026? We can sign an NDA first if you need one before we share more detail. I'm happy to do a 30-minute call if that is easier.
 
 Thank you,  
-Vitor Perez  
+Alex Moreira  
 Founder/CEO, ArquivIO  
-lagevitor.dev@gmail.com  
+contato@example.com  
 https://www.arquivio.com.br

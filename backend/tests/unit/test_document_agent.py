@@ -51,15 +51,15 @@ def list_folder() -> Classifies:
 
 @pytest.mark.parametrize("mention_kind", ["folder", "file"])
 @pytest.mark.parametrize("inherited_target", ["previous_answer_files", "previous_ordinals"])
-def test_current_selection_overrides_history_in_vitor_conversation(
+def test_current_selection_overrides_history_in_alex_conversation(
     semantic_session: Session, mention_kind: str, inherited_target: str,  # noqa: F811
 ) -> None:
     session = semantic_session
     organization, user, workspace = context(session)
-    names = ["Vitor_Perez_Resume_Revised.pdf", "Escopo MPS", "Escopo de MPS",
-             "Curriculo Vitor", "Vitor_Perez_Resume_Revised_pt", "Profile.pdf"]
+    names = ["Alex_Moreira_Resume_Revised.pdf", "Escopo MPS", "Escopo de MPS",
+             "Curriculo Alex", "Alex_Moreira_Resume_Revised_pt", "Profile.pdf"]
     indexed = [chunk(session, organization, workspace, name=name,
-                     text="Vitor desenvolve sistemas com Python." if name == "Profile.pdf" else name)
+                     text="Alex desenvolve sistemas com Python." if name == "Profile.pdf" else name)
                for name in names]
     root = LibraryNode(organization_id=organization.id, source_id=workspace.source_id,
                        parent_id=None, external_id="root", kind="source", name="Google Drive")
@@ -82,14 +82,14 @@ def test_current_selection_overrides_history_in_vitor_conversation(
     scope = OrganizationScope(organization.id)
     conversations = ConversationService(session)
     questions = [
-        "O que sabemos sobre o Vitor?",
-        "O que temos de informacao sobre a carreira profissional do Vitor?",
-        "Voce pode pegar todos os arquivos relacionado com a Vida profissional do Vitor, sejam curriculo ou resumes",
+        "O que sabemos sobre o Alex?",
+        "O que temos de informacao sobre a carreira profissional do Alex?",
+        "Voce pode pegar todos os arquivos relacionado com a Vida profissional do Alex, sejam curriculo ou resumes",
     ]
     conversation, _ = conversations.create_or_load(
         scope=scope, user_id=user.id, conversation_id=None, question=questions[0],
     )
-    answers = ["Vitor é um Software Engineer.", "O currículo descreve sua carreira profissional.",
+    answers = ["Alex é um Software Engineer.", "O currículo descreve sua carreira profissional.",
                "A síntese automática ficou indisponível. Estes são trechos indexados relevantes."]
     for number, question in enumerate(questions):
         conversations.append(conversation=conversation, role="user", content=question,
@@ -108,7 +108,7 @@ def test_current_selection_overrides_history_in_vitor_conversation(
     class SelectedSynthesis(Classifies):
         def synthesize_answer(self, **kwargs):
             self.synthesis_input = kwargs
-            return GeneratedAnswer("Vitor desenvolve sistemas com Python [1].", [1])
+            return GeneratedAnswer("Alex desenvolve sistemas com Python [1].", [1])
 
     provider = SelectedSynthesis(intent="list_files_with_summaries", target=inherited_target,
                                  ordinals=[1] if inherited_target == "previous_ordinals" else [],
@@ -117,7 +117,7 @@ def test_current_selection_overrides_history_in_vitor_conversation(
     mentions = [(mention_kind, folder.id if mention_kind == "folder" else nodes[-1].id)]
     result, tools, references = service.ask(
         scope=scope, user_id=user.id,
-        question="E dentro dessa pasta, o que temos de informacao sobre o Vitor?",
+        question="E dentro dessa pasta, o que temos de informacao sobre o Alex?",
         providers=["google_drive"], mentions=mentions, history=history,
     )
     assert result.resolved_context["target"] == "mentioned"
@@ -129,7 +129,7 @@ def test_current_selection_overrides_history_in_vitor_conversation(
     assert [c["name"] for c in provider.synthesis_input["catalog"]] == ["Profile.pdf"]
     assert {c.document_name for c in result.citations} == {"Profile.pdf"}
     assert all(c.source_url for c in result.citations)
-    assert result.answer == "Vitor desenvolve sistemas com Python (fonte 1)."
+    assert result.answer == "Alex desenvolve sistemas com Python (fonte 1)."
     assert [r["name"] for r in references] == ["Profile.pdf"]
     assert [t["name"] for t in tools] == [
         "list_library_children" if mention_kind == "folder" else "summarize_inventory",
@@ -147,10 +147,10 @@ def test_cited_sources_become_follow_up_file_targets_without_a_folder_mention(
     session = semantic_session
     organization, user, workspace = context(session)
     documents = [
-        chunk(session, organization, workspace, name="Vitor Resume.pdf",
-              text="Vitor trabalha com Python e Django."),
-        chunk(session, organization, workspace, name="Vitor Profile.pdf",
-              text="Vitor desenvolve sistemas de IA e usa FastAPI."),
+        chunk(session, organization, workspace, name="Alex Resume.pdf",
+              text="Alex trabalha com Python e Django."),
+        chunk(session, organization, workspace, name="Alex Profile.pdf",
+              text="Alex desenvolve sistemas de IA e usa FastAPI."),
     ]
     root = LibraryNode(
         organization_id=organization.id, source_id=workspace.source_id, parent_id=None,
@@ -167,9 +167,9 @@ def test_cited_sources_become_follow_up_file_targets_without_a_folder_mention(
         ))
     session.commit()
     scope = OrganizationScope(organization.id)
-    first_question = "O que sabemos sobre o Vitor?"
+    first_question = "O que sabemos sobre o Alex?"
     first_model = Classifies({first_question: [1.0, 0.0]}, intent="ask_content", target="library",
-                             tool="retrieve_evidence", answer="Vitor trabalha com Python e IA.",
+                             tool="retrieve_evidence", answer="Alex trabalha com Python e IA.",
                              citations=[1, 2])
     first, _, references = AgentService(session, first_model, AgentLimits()).ask(
         scope=scope, user_id=user.id, question=first_question,
@@ -191,7 +191,7 @@ def test_cited_sources_become_follow_up_file_targets_without_a_folder_mention(
     _, history = ConversationService(session).history(
         scope=scope, user_id=user.id, conversation_id=conversation.id,
     )
-    follow_up = "Me de um resumo por aquivo do conteudo e o que fala sobre o Vitor"
+    follow_up = "Me de um resumo por aquivo do conteudo e o que fala sobre o Alex"
     second_model = Classifies(intent="summarize_files", target="previous_answer_files",
                               tool="summarize_documents")
     second, tools, _ = AgentService(session, second_model, AgentLimits()).ask(
@@ -199,14 +199,14 @@ def test_cited_sources_become_follow_up_file_targets_without_a_folder_mention(
         providers=["google_drive"], mentions=[], history=history,
     )
     assert set(second_model.last_context["previous_answer_listed_files"]) == {
-        "Vitor Resume.pdf", "Vitor Profile.pdf",
+        "Alex Resume.pdf", "Alex Profile.pdf",
     }
     assert second_model.last_history[-1]["content"] == first.answer
     assert second.resolved_context["target"] == "previous_answer_files"
     assert second.resolved_context.get("fallback") is None
     assert [item["name"] for item in tools] == ["summarize_inventory"]
-    assert second.answer and "Vitor Resume.pdf" in second.answer and "Vitor Profile.pdf" in second.answer
-    assert {item.document_name for item in second.citations} == {"Vitor Resume.pdf", "Vitor Profile.pdf"}
+    assert second.answer and "Alex Resume.pdf" in second.answer and "Alex Profile.pdf" in second.answer
+    assert {item.document_name for item in second.citations} == {"Alex Resume.pdf", "Alex Profile.pdf"}
     assert all(item.source_url for item in second.citations)
 
 

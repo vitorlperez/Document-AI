@@ -33,7 +33,7 @@ Data: 2026-10-14 · **Rascunho, nada foi enviado** · Sem commit · Contexto: [`
 
 **Case details**
 
-- Company: VL PEREZ LTDA (Brazil), product ArquivIO, https://www.arquivio.com.br
+- Company: Exemplo Tecnologia LTDA (Brazil), product ArquivIO, https://www.arquivio.com.br
 - Google Cloud project ID: `[GCP_PROJECT_ID]`
 - Contact: `[OWNER_EMAIL]`
 - Product area: Google Drive API / API Services policy and OAuth verification

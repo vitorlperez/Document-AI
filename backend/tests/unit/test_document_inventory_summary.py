@@ -59,7 +59,7 @@ def test_real_information_from_both_documents_is_summarized(
         org,
         folder,
         name="Profile.pdf",
-        text="Vitor tem cinco anos de experiência Full Stack com Python e Django. Trabalha com LLMs e arquitetura multi-tenant.",
+        text="Alex tem cinco anos de experiência Full Stack com Python e Django. Trabalha com LLMs e arquitetura multi-tenant.",
     )
     provider = SummaryProvider(
         claims=lambda e: [
@@ -94,8 +94,8 @@ def test_real_information_from_both_documents_is_summarized(
 @pytest.mark.parametrize(
     "bad_claim",
     [
-        "Vitor não tem cinco anos de experiência Full Stack com Python e Django.",
-        "Vitor tem cinco anos de experiência Full Stack com Python e Django e fundou uma empresa milionária.",
+        "Alex não tem cinco anos de experiência Full Stack com Python e Django.",
+        "Alex tem cinco anos de experiência Full Stack com Python e Django e fundou uma empresa milionária.",
         "Os dados são insuficientes para resumir o perfil.",
     ],
 )
@@ -110,7 +110,7 @@ def test_unsupported_or_caveat_claim_gets_local_labelled_fallback(
         org,
         folder,
         name="Profile.pdf",
-        text="Vitor tem cinco anos de experiência Full Stack com Python e Django em Manaus.",
+        text="Alex tem cinco anos de experiência Full Stack com Python e Django em Manaus.",
     )
     provider = SummaryProvider(
         claims=lambda e: [claim(e, 1, bad_claim)],
@@ -202,7 +202,7 @@ def test_passage_selection_prefers_substance_and_preserves_sentence_boundary(
 
 def test_topical_information_lookup_is_not_misclassified_as_inventory_summary() -> None:
     assert not _is_document_inventory_summary_question(
-        "Quais arquivos têm informações sobre Vitor?"
+        "Quais arquivos têm informações sobre Alex?"
     )
 
 
@@ -231,7 +231,7 @@ def test_file_scoped_summary_follow_up_does_not_depend_on_semantic_threshold(
         org,
         folder,
         name="Profile.pdf",
-        text="Vitor tem cinco anos de experiência Full Stack com Python e Django.",
+        text="Alex tem cinco anos de experiência Full Stack com Python e Django.",
         embedding=[0.0, 1.0],
     )
     provider = SummaryProvider(

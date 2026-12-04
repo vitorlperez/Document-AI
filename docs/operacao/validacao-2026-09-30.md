@@ -1,6 +1,6 @@
 # Validação de infraestrutura — 2026-09-30
 
-Branch `feat/integracoes`, worktree `/Users/vitorperez/Documents/Document-AI-integracoes`, macOS Darwin 24.5.0 ARM64. O relatório não contém credenciais. A validação usou os arquivos de teste sintéticos do projeto.
+Branch `feat/integracoes`, worktree `~/Documents/Document-AI-integracoes`, macOS Darwin 24.5.0 ARM64. O relatório não contém credenciais. A validação usou os arquivos de teste sintéticos do projeto.
 
 ## iCloud
 
