@@ -39,8 +39,10 @@ class McpAuthMiddleware:
     """Bearer validation, per-call principal resolution and rate limiting in front of the MCP endpoint."""
 
     def __init__(self, app: ASGIApp, *, path: str, metadata_url: str, verifier: AuthKitTokenVerifier,
-                 session_factory, rate_limiter: RateLimiter, limit: int, audit: AuditWriter, static_keys: bool = False):
+                 session_factory, rate_limiter: RateLimiter, limit: int, audit: AuditWriter, static_keys: bool = False,
+                 auth_provider: str = "workos"):
         self.app, self.path, self.metadata_url = app, path, metadata_url
+        self.auth_provider = auth_provider
         self.static_keys = static_keys
         self.verifier, self.factory, self.limiter, self.limit, self.audit = verifier, session_factory, rate_limiter, limit, audit
 
@@ -64,7 +66,7 @@ class McpAuthMiddleware:
                 return principal
         verified = self.verifier.verify(token)
         with self.factory() as session:  # every request: revocation/deactivation apply immediately
-            return McpPrincipalResolver(session).resolve(verified.subject)
+            return McpPrincipalResolver(session, self.auth_provider).resolve(verified.subject)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http" or scope["path"].rstrip("/") != self.path:
@@ -166,7 +168,7 @@ def build_mcp_app(settings: Settings, session_factory, rate_limiter: RateLimiter
     app.add_middleware(
         McpAuthMiddleware, path=path, metadata_url=origin + metadata_path, verifier=verifier,
         session_factory=session_factory, rate_limiter=rate_limiter, limit=settings.mcp_rate_limit_per_minute,
-        audit=audit, static_keys=settings.mcp_static_key_enabled,
+        audit=audit, static_keys=settings.mcp_static_key_enabled, auth_provider=settings.auth_provider,
     )
     return app
 

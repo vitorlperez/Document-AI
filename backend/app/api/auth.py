@@ -3,6 +3,7 @@
 import logging
 import secrets
 from collections.abc import Generator
+from datetime import UTC, datetime
 from typing import Literal
 from urllib.parse import urlencode, urlsplit
 from uuid import UUID
@@ -12,7 +13,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, EmailStr, Field, SecretStr
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.scoping import OrganizationScope
@@ -36,7 +37,7 @@ from app.identity.verification_context import (
     read_verification_context,
 )
 from app.organizations.delivery import InvitationDeliveryPort
-from app.organizations.models import MembershipRole
+from app.organizations.models import MembershipInvitation, MembershipRole, PlatformStaff
 from app.organizations.service import InvitationInvalid, InvitationNotAllowed, OrganizationService
 from app.organizations.staff_access import PlatformStaffAccessService
 
@@ -171,6 +172,39 @@ def _password(value: SecretStr, *, new: bool = False) -> str:
     return password
 
 
+# Self-host (ADR-0024): the first verified account becomes the platform admin; afterwards signing up needs an invitation.
+BOOTSTRAP_LOCK_KEY = 0x41525155_41444D31  # advisory-lock id serialising "is there an admin yet?" + "create the first one"
+INVITE_ONLY_MESSAGE = "A inscrição está disponível apenas por convite."
+
+
+def _is_self_host(request: Request) -> bool:
+    return request.app.state.settings.deployment_mode == "self_host"
+
+
+def _admin_exists(session: Session) -> bool:
+    return session.scalar(select(PlatformStaff.id).where(PlatformStaff.role == "admin", PlatformStaff.is_active.is_(True)).limit(1)) is not None
+
+
+def bootstrap_first_admin(session: Session, user: User) -> bool:
+    """Make ``user`` the platform admin iff none exists. Race-safe: concurrent first sign-ins queue on a
+    transaction-scoped advisory lock (released at commit), so the loser re-checks after the winner's commit."""
+    if session.get_bind().dialect.name == "postgresql":
+        session.execute(select(func.pg_advisory_xact_lock(BOOTSTRAP_LOCK_KEY)))
+    if _admin_exists(session):
+        return False
+    session.add(PlatformStaff(user_id=user.id, role="admin", is_active=True))
+    session.flush()
+    return True
+
+
+def _has_pending_invitation(session: Session, email: str) -> bool:
+    return session.scalar(select(MembershipInvitation.id).where(
+        MembershipInvitation.email == canonical_email(email),
+        MembershipInvitation.accepted_at.is_(None), MembershipInvitation.revoked_at.is_(None),
+        MembershipInvitation.expires_at > datetime.now(UTC),
+    ).limit(1)) is not None
+
+
 def _custom_auth_result(request: Request, session: Session, result, return_to: str | None) -> Response:
     settings = request.app.state.settings
     if isinstance(result, PendingEmailVerification):
@@ -191,6 +225,8 @@ def _custom_auth_result(request: Request, session: Session, result, return_to: s
         raise HTTPException(401, "authentication failed")
     service = IdentityService(session)
     user = service.establish_identity(result)
+    if settings.deployment_mode == "self_host":
+        bootstrap_first_admin(session, user)
     _, raw_session = service.create_session(user_id=user.id, ttl_hours=settings.auth_session_ttl_hours, provider_session_id=result.provider_session_id)
     safe_return = _safe_invitation_return_to(return_to)
     destination = f"{settings.public_app_url.rstrip('/')}{safe_return}" if safe_return else f"{settings.public_app_url.rstrip('/')}/login"
@@ -224,8 +260,10 @@ def password_login(payload: PasswordInput, request: Request, session: Session = 
 
 
 @router.post("/auth/register")
-def password_register(payload: RegistrationInput, request: Request) -> Response:
+def password_register(payload: RegistrationInput, request: Request, session: Session = Depends(database_session)) -> Response:
     _limit_auth(request, str(payload.email))
+    if _is_self_host(request) and _admin_exists(session) and not _has_pending_invitation(session, str(payload.email)):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, INVITE_ONLY_MESSAGE)  # same answer whether or not the e-mail has an account
     _gateway_call(request.app.state.auth_gateway.register_account, email=str(payload.email), ip_address=auth_client_ip(request), user_agent=request.headers.get("user-agent"))
     response = JSONResponse({"status": "registration_pending"})
     safe_return = _safe_invitation_return_to(payload.return_to)

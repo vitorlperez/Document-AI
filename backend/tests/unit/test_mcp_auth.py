@@ -88,9 +88,9 @@ def factory():
     return sessionmaker(bind=engine, expire_on_commit=False)
 
 
-def _link(factory, tenant, subject="user_01ABC", *, connect=True, node_ids=None):
+def _link(factory, tenant, subject="user_01ABC", *, connect=True, node_ids=None, provider="workos"):
     with factory.begin() as session:
-        session.add(AuthIdentity(user_id=tenant.user_id, provider="workos", provider_subject=subject, verified_email="a@example.test"))
+        session.add(AuthIdentity(user_id=tenant.user_id, provider=provider, provider_subject=subject, verified_email="a@example.test"))
         if connect:
             session.add(McpConnection(organization_id=tenant.organization_id, user_id=tenant.user_id, node_ids=node_ids))
 
@@ -125,3 +125,14 @@ def test_resolver_fails_closed_uniformly(factory, break_it):
             session.query(Membership).update({"is_active": False})
     with factory() as session, pytest.raises(InvalidToken):
         McpPrincipalResolver(session).resolve("someone_else" if break_it == "unknown_subject" else "user_01ABC")
+
+
+def test_resolver_resolves_the_configured_provider_only(factory):
+    a = seed_tenant(factory, "A", "x")
+    _link(factory, a, subject=str(a.user_id), provider="local")
+    with factory() as session:
+        assert McpPrincipalResolver(session, provider="local").resolve(str(a.user_id)).user_id == a.user_id
+    with factory() as session, pytest.raises(InvalidToken):  # default stays WorkOS: a local identity is not one
+        McpPrincipalResolver(session).resolve(str(a.user_id))
+    with factory() as session, pytest.raises(InvalidToken):
+        McpPrincipalResolver(session, provider="workos").resolve(str(a.user_id))

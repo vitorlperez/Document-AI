@@ -66,12 +66,13 @@ def jwks_key_resolver(jwks_url: str) -> KeyResolver:
 
 
 class McpPrincipalResolver:
-    def __init__(self, session: Session):
+    def __init__(self, session: Session, provider: str = "workos"):
         self.session = session
+        self.provider = provider  # settings.auth_provider: the identity provider whose subjects the MCP token carries
 
     def resolve(self, subject: str) -> Principal:
         user_id = self.session.scalar(select(AuthIdentity.user_id).where(
-            AuthIdentity.provider == "workos", AuthIdentity.provider_subject == subject))
+            AuthIdentity.provider == self.provider, AuthIdentity.provider_subject == subject))
         if user_id is None:
             raise InvalidToken
         connection = self.session.scalar(select(McpConnection).where(
