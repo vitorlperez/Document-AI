@@ -1313,166 +1313,260 @@ class QuestionService:
             scoped_rows = _deduplicate_indexed_copies(scoped_rows, source_metadata)
             compatible_count = len(scoped_rows)
         if wants_summary:
-            inventory_evidence = _all_document_inventory_evidence(scoped_rows, source_providers)
-            summary_evidence = _document_summary_evidence(
-                scoped_rows, source_providers, normalized_question
+            return self._summary_answer(
+                answer_mode=answer_mode,
+                scoped_rows=scoped_rows,
+                source_providers=source_providers,
+                normalized_question=normalized_question,
+                started_at=started_at,
+                sync_coverage=sync_coverage,
+                indexed_chunk_count=indexed_chunk_count,
+                compatible_count=compatible_count,
             )
-            if answer_mode == "evidence":
-                return self._complete(
-                    QuestionResult(
-                        answer=None,
-                        confidence="supported" if summary_evidence else "insufficient_evidence",
-                        citations=summary_evidence,
-                        retrieval_status=RETRIEVAL_STATUS_SUFFICIENT
-                        if summary_evidence
-                        else RETRIEVAL_STATUS_BELOW_THRESHOLD,
-                    ),
-                    started_at=started_at,
-                    coverage=sync_coverage,
-                    indexed_chunk_count=indexed_chunk_count,
-                    compatible_embedding_count=compatible_count,
-                    selected_candidate_count=len(summary_evidence),
-                    retrieval_strategy="document_evidence",
-                )
-            claims: list[dict] = []
-            assessments: list[dict] = []
-            provider_outcome = "summary_partial"
-            if summary_evidence:
-                try:
-                    claims = self.provider.summarize_documents(
-                        question=normalized_question, evidence=summary_evidence
-                    )
-                    candidates = _valid_summary_claims(claims, summary_evidence)
-                    assessments = (
-                        self.provider.assess_summary(claims=candidates, evidence=summary_evidence)
-                        if candidates
-                        else []
-                    )
-                    claims = candidates
-                except AIProviderUnavailable:
-                    provider_outcome = "summary_provider_unavailable"
-            accepted, fallback = _evaluate_summary_claims(claims, assessments, summary_evidence)
-            cited_indexes = {index for _text, indexes in accepted + fallback for index in indexes}
-            cited_evidence = list(inventory_evidence)
-            for index in sorted(cited_indexes):
-                item = summary_evidence[index - 1]
-                if item.chunk_id not in {existing.chunk_id for existing in cited_evidence}:
-                    cited_evidence.append(item)
-            inventory = _document_inventory_fallback(inventory_evidence)
-            inventory_text = _number_answer_sources(
-                inventory.text,
-                inventory.citation_indexes,
-                inventory_evidence,
-                cited_evidence,
-                document_identity=True,
+        if inventory_question:
+            return self._inventory_answer(
+                scoped_rows=scoped_rows,
+                source_providers=source_providers,
+                started_at=started_at,
+                sync_coverage=sync_coverage,
+                indexed_chunk_count=indexed_chunk_count,
+                compatible_count=compatible_count,
             )
-            ordinals = {item.document_id: index for index, item in enumerate(inventory_evidence, 1)}
-            synthesized_ids = {
-                summary_evidence[indexes[0] - 1].document_id for _text, indexes in accepted
-            }
-            covered_document_ids = synthesized_ids | {
-                summary_evidence[indexes[0] - 1].document_id for _text, indexes in fallback
-            }
-            sections = [
-                f"Arquivos encontrados no conteúdo indexado ({len(inventory_evidence)}):\n\n{inventory_text}"
-            ]
-            summary_lines: dict[UUID, list[str]] = {}
-            for text_value, indexes in accepted:
-                document_id = summary_evidence[indexes[0] - 1].document_id
-                summary_lines.setdefault(document_id, []).append(
-                    f"- {text_value} (fonte {ordinals[document_id]})"
-                )
-            for text_value, indexes in fallback:
-                document_id = summary_evidence[indexes[0] - 1].document_id
-                summary_lines.setdefault(document_id, []).append(
-                    f"- Trecho literal (síntese sem suporte nesta afirmação): “{text_value}” "
-                    f"(fonte {ordinals[document_id]})"
-                )
-            for item in inventory_evidence:
-                lines = summary_lines.get(item.document_id)
-                if lines:
-                    sections.append(
-                        f"{item.document_name} (fonte {ordinals[item.document_id]}):\n"
-                        + "\n".join(lines)
-                    )
-            missing = [
-                item for item in inventory_evidence if item.document_id not in covered_document_ids
-            ]
-            if missing:
-                missing_indexes = [inventory_evidence.index(item) + 1 for item in missing]
-                missing_text = _number_answer_sources(
-                    "\n".join(
-                        f"- {item.document_name} [{index}]"
-                        for item, index in zip(missing, missing_indexes, strict=True)
-                    ),
-                    missing_indexes,
-                    inventory_evidence,
-                    cited_evidence,
-                    document_identity=True,
-                )
-                sections.append(
-                    "Sem informação substantiva verificável nesta resposta (arquivo no inventário):\n\n"
-                    + missing_text
-                )
-            selected_counts: dict[UUID, int] = {}
-            total_counts: dict[UUID, int] = {}
-            for document, _chunk in scoped_rows:
-                total_counts[document.id] = total_counts.get(document.id, 0) + 1
-            for item in summary_evidence:
-                selected_counts[item.document_id] = (
-                    selected_counts.get(item.document_id, 0) + len(item.chunk_ids or (item.chunk_id,))
-                )
-            sections.append(
-                f"Cobertura da síntese avaliada: {len(synthesized_ids)} de {len(inventory_evidence)} "
-                f"arquivos; {len(covered_document_ids) - len(synthesized_ids)} com recuo extrativo. "
-                "Passagens consultadas por arquivo: "
-                + "; ".join(
-                    f"{item.document_name} (fonte {ordinals[item.document_id]}): "
-                    f"{selected_counts.get(item.document_id, 0)}/{total_counts[item.document_id]} chunks"
-                    for item in inventory_evidence
-                )
-                + ". A avaliação reduz erros, mas não garante ausência de afirmações incorretas."
-            )
-            if len(synthesized_ids) == len(inventory_evidence) and not fallback:
-                provider_outcome = "summary_complete"
+        UsageService(self.session).check_and_record(
+            scope=scope, metric="embedding_tokens", increment=_estimated_tokens(retrieval_text)
+        )
+        question_embedding = self.provider.embed(texts=[retrieval_text])[0]
+        (
+            similarities, semantic_candidates, lexical_candidates, ranked_candidates, query_terms
+        ) = self._ranked_candidates(
+            similarity=similarity,
+            question_embedding=question_embedding,
+            retrieval_text=retrieval_text,
+            scoped_filters=scoped_filters,
+            scoped_rows=scoped_rows,
+            top_k_only=top_k_only,
+            vector_options=vector_options,
+        )
+        return self._grounded_answer(
+            answer_mode=answer_mode,
+            explicitly_selected=explicitly_selected,
+            top_k_only=top_k_only,
+            scoped_rows=scoped_rows,
+            scoped_filters=scoped_filters,
+            vector_options=vector_options,
+            similarity=similarity,
+            similarities=similarities,
+            question_embedding=question_embedding,
+            retrieval_text=retrieval_text,
+            normalized_question=normalized_question,
+            source_providers=source_providers,
+            query_terms=query_terms,
+            ranked_candidates=ranked_candidates,
+            semantic_candidates=semantic_candidates,
+            lexical_candidates=lexical_candidates,
+            started_at=started_at,
+            sync_coverage=sync_coverage,
+            indexed_chunk_count=indexed_chunk_count,
+            compatible_count=compatible_count,
+        )
+
+    def _summary_answer(
+        self,
+        *,
+        answer_mode: str | None,
+        scoped_rows: list[tuple[Document, DocumentChunk]],
+        source_providers: dict[UUID, str],
+        normalized_question: str,
+        started_at: float,
+        sync_coverage: dict | None,
+        indexed_chunk_count: int,
+        compatible_count: int,
+    ) -> QuestionResult:
+        """Per-document evaluated summary (or, for answer_mode "evidence", the summary passages as citations)."""
+        inventory_evidence = _all_document_inventory_evidence(scoped_rows, source_providers)
+        summary_evidence = _document_summary_evidence(
+            scoped_rows, source_providers, normalized_question
+        )
+        if answer_mode == "evidence":
             return self._complete(
                 QuestionResult(
-                    answer="\n\n".join(sections),
-                    confidence="supported",
-                    citations=cited_evidence,
-                    retrieval_status=RETRIEVAL_STATUS_SUFFICIENT,
+                    answer=None,
+                    confidence="supported" if summary_evidence else "insufficient_evidence",
+                    citations=summary_evidence,
+                    retrieval_status=RETRIEVAL_STATUS_SUFFICIENT
+                    if summary_evidence
+                    else RETRIEVAL_STATUS_BELOW_THRESHOLD,
                 ),
                 started_at=started_at,
                 coverage=sync_coverage,
                 indexed_chunk_count=indexed_chunk_count,
                 compatible_embedding_count=compatible_count,
                 selected_candidate_count=len(summary_evidence),
-                provider_outcome=provider_outcome,
-                retrieval_strategy="document_inventory_evaluated_summary",
+                retrieval_strategy="document_evidence",
             )
-        if inventory_question:
-            inventory_evidence = _document_inventory_evidence(scoped_rows, source_providers)
-            generated = _document_inventory_fallback(inventory_evidence)
-            cited_evidence = inventory_evidence
-            return self._complete(
-                QuestionResult(
-                    answer=f"Arquivos encontrados no conteúdo indexado (amostra, não um inventário completo):\n\n{_number_answer_sources(generated.text, generated.citation_indexes, inventory_evidence, cited_evidence, document_identity=True)}",
-                    confidence="supported",
-                    citations=cited_evidence,
-                    retrieval_status=RETRIEVAL_STATUS_SUFFICIENT,
-                ),
-                started_at=started_at,
-                coverage=sync_coverage,
-                indexed_chunk_count=indexed_chunk_count,
-                compatible_embedding_count=compatible_count,
-                selected_candidate_count=len(inventory_evidence),
-                provider_outcome="metadata_inventory",
-                retrieval_strategy="document_inventory",
-            )
-        UsageService(self.session).check_and_record(
-            scope=scope, metric="embedding_tokens", increment=_estimated_tokens(retrieval_text)
+        claims: list[dict] = []
+        assessments: list[dict] = []
+        provider_outcome = "summary_partial"
+        if summary_evidence:
+            try:
+                claims = self.provider.summarize_documents(
+                    question=normalized_question, evidence=summary_evidence
+                )
+                candidates = _valid_summary_claims(claims, summary_evidence)
+                assessments = (
+                    self.provider.assess_summary(claims=candidates, evidence=summary_evidence)
+                    if candidates
+                    else []
+                )
+                claims = candidates
+            except AIProviderUnavailable:
+                provider_outcome = "summary_provider_unavailable"
+        accepted, fallback = _evaluate_summary_claims(claims, assessments, summary_evidence)
+        cited_indexes = {index for _text, indexes in accepted + fallback for index in indexes}
+        cited_evidence = list(inventory_evidence)
+        for index in sorted(cited_indexes):
+            item = summary_evidence[index - 1]
+            if item.chunk_id not in {existing.chunk_id for existing in cited_evidence}:
+                cited_evidence.append(item)
+        inventory = _document_inventory_fallback(inventory_evidence)
+        inventory_text = _number_answer_sources(
+            inventory.text,
+            inventory.citation_indexes,
+            inventory_evidence,
+            cited_evidence,
+            document_identity=True,
         )
-        question_embedding = self.provider.embed(texts=[retrieval_text])[0]
+        ordinals = {item.document_id: index for index, item in enumerate(inventory_evidence, 1)}
+        synthesized_ids = {
+            summary_evidence[indexes[0] - 1].document_id for _text, indexes in accepted
+        }
+        covered_document_ids = synthesized_ids | {
+            summary_evidence[indexes[0] - 1].document_id for _text, indexes in fallback
+        }
+        sections = [
+            f"Arquivos encontrados no conteúdo indexado ({len(inventory_evidence)}):\n\n{inventory_text}"
+        ]
+        summary_lines: dict[UUID, list[str]] = {}
+        for text_value, indexes in accepted:
+            document_id = summary_evidence[indexes[0] - 1].document_id
+            summary_lines.setdefault(document_id, []).append(
+                f"- {text_value} (fonte {ordinals[document_id]})"
+            )
+        for text_value, indexes in fallback:
+            document_id = summary_evidence[indexes[0] - 1].document_id
+            summary_lines.setdefault(document_id, []).append(
+                f"- Trecho literal (síntese sem suporte nesta afirmação): “{text_value}” "
+                f"(fonte {ordinals[document_id]})"
+            )
+        for item in inventory_evidence:
+            lines = summary_lines.get(item.document_id)
+            if lines:
+                sections.append(
+                    f"{item.document_name} (fonte {ordinals[item.document_id]}):\n"
+                    + "\n".join(lines)
+                )
+        missing = [
+            item for item in inventory_evidence if item.document_id not in covered_document_ids
+        ]
+        if missing:
+            missing_indexes = [inventory_evidence.index(item) + 1 for item in missing]
+            missing_text = _number_answer_sources(
+                "\n".join(
+                    f"- {item.document_name} [{index}]"
+                    for item, index in zip(missing, missing_indexes, strict=True)
+                ),
+                missing_indexes,
+                inventory_evidence,
+                cited_evidence,
+                document_identity=True,
+            )
+            sections.append(
+                "Sem informação substantiva verificável nesta resposta (arquivo no inventário):\n\n"
+                + missing_text
+            )
+        selected_counts: dict[UUID, int] = {}
+        total_counts: dict[UUID, int] = {}
+        for document, _chunk in scoped_rows:
+            total_counts[document.id] = total_counts.get(document.id, 0) + 1
+        for item in summary_evidence:
+            selected_counts[item.document_id] = (
+                selected_counts.get(item.document_id, 0) + len(item.chunk_ids or (item.chunk_id,))
+            )
+        sections.append(
+            f"Cobertura da síntese avaliada: {len(synthesized_ids)} de {len(inventory_evidence)} "
+            f"arquivos; {len(covered_document_ids) - len(synthesized_ids)} com recuo extrativo. "
+            "Passagens consultadas por arquivo: "
+            + "; ".join(
+                f"{item.document_name} (fonte {ordinals[item.document_id]}): "
+                f"{selected_counts.get(item.document_id, 0)}/{total_counts[item.document_id]} chunks"
+                for item in inventory_evidence
+            )
+            + ". A avaliação reduz erros, mas não garante ausência de afirmações incorretas."
+        )
+        if len(synthesized_ids) == len(inventory_evidence) and not fallback:
+            provider_outcome = "summary_complete"
+        return self._complete(
+            QuestionResult(
+                answer="\n\n".join(sections),
+                confidence="supported",
+                citations=cited_evidence,
+                retrieval_status=RETRIEVAL_STATUS_SUFFICIENT,
+            ),
+            started_at=started_at,
+            coverage=sync_coverage,
+            indexed_chunk_count=indexed_chunk_count,
+            compatible_embedding_count=compatible_count,
+            selected_candidate_count=len(summary_evidence),
+            provider_outcome=provider_outcome,
+            retrieval_strategy="document_inventory_evaluated_summary",
+        )
+
+    def _inventory_answer(
+        self,
+        *,
+        scoped_rows: list[tuple[Document, DocumentChunk]],
+        source_providers: dict[UUID, str],
+        started_at: float,
+        sync_coverage: dict | None,
+        indexed_chunk_count: int,
+        compatible_count: int,
+    ) -> QuestionResult:
+        """Metadata-only sample of the indexed files; no model call."""
+        inventory_evidence = _document_inventory_evidence(scoped_rows, source_providers)
+        generated = _document_inventory_fallback(inventory_evidence)
+        cited_evidence = inventory_evidence
+        return self._complete(
+            QuestionResult(
+                answer=f"Arquivos encontrados no conteúdo indexado (amostra, não um inventário completo):\n\n{_number_answer_sources(generated.text, generated.citation_indexes, inventory_evidence, cited_evidence, document_identity=True)}",
+                confidence="supported",
+                citations=cited_evidence,
+                retrieval_status=RETRIEVAL_STATUS_SUFFICIENT,
+            ),
+            started_at=started_at,
+            coverage=sync_coverage,
+            indexed_chunk_count=indexed_chunk_count,
+            compatible_embedding_count=compatible_count,
+            selected_candidate_count=len(inventory_evidence),
+            provider_outcome="metadata_inventory",
+            retrieval_strategy="document_inventory",
+        )
+
+    def _ranked_candidates(
+        self,
+        *,
+        similarity,
+        question_embedding: list[float],
+        retrieval_text: str,
+        scoped_filters: list,
+        scoped_rows: list[tuple[Document, DocumentChunk]],
+        top_k_only: bool,
+        vector_options: list,
+    ) -> tuple[dict, list, list, list, set[str]]:
+        """Semantic + lexical candidates ranked by hybrid score.
+
+        Returns (similarities, semantic_candidates, lexical_candidates, ranked_candidates,
+        query_terms); `similarities` is later extended in place by the neighbor expansion.
+        """
         if top_k_only:
             similarities = similarity.top(
                 self.session, filters=scoped_filters, question_embedding=question_embedding,
@@ -1545,6 +1639,33 @@ class QuestionService:
                 str(item[1].id),
             ),
         )
+        return similarities, semantic_candidates, lexical_candidates, ranked_candidates, query_terms
+
+    def _grounded_answer(
+        self,
+        *,
+        answer_mode: str | None,
+        explicitly_selected: bool,
+        top_k_only: bool,
+        scoped_rows: list[tuple[Document, DocumentChunk]],
+        scoped_filters: list,
+        vector_options: list,
+        similarity,
+        similarities: dict,
+        question_embedding: list[float],
+        retrieval_text: str,
+        normalized_question: str,
+        source_providers: dict[UUID, str],
+        query_terms: set[str],
+        ranked_candidates: list,
+        semantic_candidates: list,
+        lexical_candidates: list,
+        started_at: float,
+        sync_coverage: dict | None,
+        indexed_chunk_count: int,
+        compatible_count: int,
+    ) -> QuestionResult:
+        """Evidence selection from the ranked candidates, then the grounded answer model."""
         supported = [
             _evidence(document, chunk, score, source_providers.get(document.workspace_folder_id))
             for document, chunk, score, lexical_score in ranked_candidates
