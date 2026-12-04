@@ -32,7 +32,7 @@
 .tools-list .ts-row { min-height: 44px; }
 
 @media (min-width: 768px) {
-  .chat-workspace > .workspace-panels { --tools-sidebar-width: 210px; grid-template-columns: var(--tools-sidebar-width) minmax(0, 1fr); transition: grid-template-columns 200ms cubic-bezier(0.33, 1, 0.68, 1); }
+  .chat-workspace > .workspace-panels { --tools-sidebar-width: 210px; grid-template-columns: var(--tools-sidebar-width) minmax(0, 1fr) var(--file-viewer-col, 0px); transition: grid-template-columns 200ms cubic-bezier(0.33, 1, 0.68, 1); }
   .chat-workspace > .workspace-panels.tools-collapsed { --tools-sidebar-width: 60px; }
   .tools-sidebar { border-bottom: 0; border-right: 1px solid var(--color-line); min-height: 0; }
 }
