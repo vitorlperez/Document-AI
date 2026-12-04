@@ -611,17 +611,24 @@ def accept_invitation(
 def revoke_invitation(
     organization_id: UUID,
     invitation_id: UUID,
+    request: Request,
     user: User = Depends(current_user),
     session: Session = Depends(database_session),
 ) -> Response:
+    service = OrganizationService(session)
     try:
-        OrganizationService(session).revoke_invitation(
+        invited_email = service.revoke_invitation(
             scope=OrganizationScope(organization_id), actor_user_id=user.id, invitation_id=invitation_id
         )
     except InvitationNotAllowed as error:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="not allowed") from error
     except InvitationInvalid as error:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="invitation not found") from error
+    if request.app.state.settings.deployment_mode == "self_host":
+        # The invitation was the only reason these accounts could sign in: drop their sessions (ADR-0024 M1).
+        identity = IdentityService(session)
+        for orphan_id in service.accounts_without_membership(email=invited_email):
+            identity.revoke_user_sessions(user_id=orphan_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

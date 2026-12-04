@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -302,7 +302,7 @@ class OrganizationService:
 
     def revoke_invitation(
         self, *, scope: OrganizationScope, actor_user_id: UUID, invitation_id: UUID
-    ) -> None:
+    ) -> str:
         self._require_owner(scope=scope, actor_user_id=actor_user_id)
         invitation = self.session.scalar(
             select(MembershipInvitation).where(
@@ -321,6 +321,19 @@ class OrganizationService:
             invitation=invitation,
             action="invitation.revoked",
         )
+        return invitation.email
+
+    def accounts_without_membership(self, *, email: str) -> list[UUID]:
+        """Users with this canonical e-mail and no active Membership (their only reason to exist was an invitation)."""
+        has_membership = select(Membership.id).where(Membership.user_id == User.id, Membership.is_active.is_(True)).exists()
+        is_staff = select(PlatformStaff.id).where(PlatformStaff.user_id == User.id, PlatformStaff.is_active.is_(True)).exists()
+        other_invite = self.session.scalar(select(MembershipInvitation.id).where(
+            MembershipInvitation.email == _canonical_email(email), MembershipInvitation.accepted_at.is_(None),
+            MembershipInvitation.revoked_at.is_(None), MembershipInvitation.expires_at > datetime.now(UTC)).limit(1))
+        if other_invite is not None:  # another live invitation keeps the account's reason to exist
+            return []
+        return list(self.session.scalars(select(User.id).where(
+            func.lower(func.trim(User.email)) == _canonical_email(email), ~has_membership, ~is_staff)))
 
     def deactivate_membership(
         self, *, scope: OrganizationScope, actor_user_id: UUID, membership_id: UUID

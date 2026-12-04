@@ -74,6 +74,16 @@ def test_service_refuses_creating_org_and_membership_for_outsiders(self_host):
             service.add_membership(scope=OrganizationScope(organization_id), user_id=outsider.id, role=MembershipRole.MEMBER, settings=settings)
 
 
+def test_revoking_an_invitation_kills_the_session_of_the_account_without_membership(self_host):
+    client, factory, email = self_host
+    _signup(client, email, ADMIN)
+    organization_id, invitation_id = _org_with_invitation(factory, GUEST)
+    guest = _guest_session(client, email)
+    revoked = client.post(f"/organizations/{organization_id}/members/invitations/{invitation_id}/revoke")
+    assert revoked.status_code == 204
+    assert guest.get("/me").status_code == 401
+
+
 def test_revoking_does_not_touch_sessions_of_accounts_with_membership(self_host):
     client, factory, email = self_host
     _signup(client, email, ADMIN)
