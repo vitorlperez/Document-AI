@@ -60,7 +60,7 @@ class LocalCredential(Base):
 
 
 class LocalAuthToken(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
-    """One live verification/reset code per (user, purpose); re-issuing overwrites it. Only the hash is stored."""
+    """One live verification/reset code per (user, purpose); re-issuing overwrites it. Only keyed hashes are stored."""
 
     __tablename__ = "local_auth_tokens"
     __table_args__ = (CheckConstraint("purpose IN ('verify','reset')", name="ck_local_auth_tokens_purpose"),)
@@ -69,9 +69,10 @@ class LocalAuthToken(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
         Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
     purpose: Mapped[str] = mapped_column(String(16), nullable=False)
-    # Random, rotated on every reset issue: the public half of the e-mailed token ("<selector>.<code>").
-    selector: Mapped[str] = mapped_column(String(43), nullable=False, unique=True)
-    code_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    # HMAC-SHA256(pepper, secret): the secret itself (e-mailed reset link / pending-verification cookie) is never stored.
+    selector_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    # HMAC-SHA256(pepper, "<id>:verify:<code>"); NULL for a reset, whose link carries a 256-bit secret and no short code.
+    code_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Guess budget for (user, purpose): NOT reset by re-issuing, only when the window rolls over.

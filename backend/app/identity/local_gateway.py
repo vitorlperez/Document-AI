@@ -1,15 +1,25 @@
 """Built-in password login for ``AUTH_PROVIDER=local`` (ADR-0024).
 
 Implements the ``AuthGateway`` Protocol with no third-party dependency: scrypt password
-hashes, 6-digit e-mail codes stored only as hashes, and a per-account lockout. It emits
+hashes, e-mail tokens kept only as keyed hashes, and a per-account lockout. It emits
 ``VerifiedIdentity(provider="local", subject=str(user_id))`` so ``IdentityService`` and the
 opaque sessions work exactly as with WorkOS.
 
 Flow (mirrors the WorkOS adapter so the routes do not change):
-* ``register_account`` creates the user without a password and e-mails a *reset* token; the
+* ``register_account`` creates the user without a password and e-mails a *reset* link; the
   owner sets the password with ``confirm_password_reset``, which also proves the mailbox.
 * ``authenticate_password`` on an account whose mailbox is not verified yet returns
   ``PendingEmailVerification``; ``verify_email`` then consumes the *verify* code.
+
+Token storage (M2 of the independent audit): a database dump must not be enough to take an account.
+* The reset link carries ``secrets.token_urlsafe(32)`` (256 bits). The database keeps only
+  ``HMAC-SHA256(pepper, secret)`` and looks the row up by that value, so neither the secret nor a lookup
+  key is ever stored in clear and there is nothing to brute-force.
+* The 6-digit code exists only for e-mail verification, where a person types it. It is stored as
+  ``HMAC-SHA256(pepper, "<row id>:verify:<code>")``. Without the pepper the 10^6 candidates cannot be
+  tested offline; online, the TTL, single use and the per-window attempt budget bound guessing.
+* The pepper is derived with HKDF-SHA256 from ``SECRET_KEY`` (never stored in the database) with a fixed
+  label per use, so a key leaked for one purpose says nothing about the other.
 
 Security notes: secrets (passwords, codes, tokens) are never logged; unknown e-mails run a
 dummy scrypt and return the same error as a wrong password; password failures back off per
@@ -23,6 +33,7 @@ import base64
 import hmac
 import ipaddress
 import logging
+import os
 import secrets
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -81,6 +92,10 @@ DEVICE_TTL = timedelta(days=180)
 MAX_DEVICES_PER_USER = 10
 _SCRYPT_SLOTS = threading.BoundedSemaphore(4)  # each hash takes 32 MiB; bound the concurrent ones
 _SCRYPT_WAIT_SECONDS = 5
+
+MIN_SECRET_KEY_BYTES = 32
+_TOKEN_MAX_LENGTH = 128  # a url-safe 32-byte secret is 43 characters; anything longer never reaches the database
+_HKDF_LABEL = b"arquivio/local-auth/v1/"
 
 GENERIC_REJECTION = "Não foi possível autenticar. Confira os dados e tente novamente."
 _BAD_CODE = "Código inválido ou expirado. Solicite um novo código."
@@ -142,10 +157,15 @@ def check_password_policy(password: str) -> None:
         raise AuthenticationRejected(_BAD_PASSWORD)
 
 
-def _code_hash(selector: str, purpose: str, code: str) -> str:
-    # The selector and purpose salt the digest, so equal codes never share a hash. The code is only
-    # 6 digits: protection is the short TTL, single use and the attempt budget, not hash strength.
-    return sha256(f"{selector}:{purpose}:{code}".encode()).hexdigest()
+def _hkdf_sha256(secret: bytes, info: bytes, length: int = 32) -> bytes:
+    """RFC 5869 extract-and-expand with an empty salt (the secret is already high-entropy)."""
+    prk = hmac.new(b"\x00" * 32, secret, sha256).digest()
+    okm, block, counter = b"", b"", 1
+    while len(okm) < length:
+        block = hmac.new(prk, block + info + bytes([counter]), sha256).digest()
+        okm += block
+        counter += 1
+    return okm[:length]
 
 
 def _client_hash(ip_address: str | None) -> str:
@@ -180,8 +200,9 @@ class LocalAuthGateway:
     provider = "local"
     supports_device_tokens = True  # the password route passes the device cookie only to gateways that say so
 
-    def __init__(self, *, session_factory, email_delivery=None, app_url: str = "", executor=None):
+    def __init__(self, *, session_factory, email_delivery=None, app_url: str = "", executor=None, secret_key: str | None = None):
         self._session_factory = session_factory
+        self._secret_key = secret_key
         self._email = email_delivery
         self._app_url = app_url.rstrip("/")
         self._executor = executor
@@ -207,6 +228,22 @@ class LocalAuthGateway:
 
     def revoke_provider_session(self, *, session_id: str) -> None:
         return None  # local sessions carry no provider session id
+
+    # -- token keys ---------------------------------------------------------------------------
+    def _key(self, label: str) -> bytes:
+        """Pepper for one use, derived from SECRET_KEY. Fails closed: no key means no token can be issued or checked."""
+        secret = self._secret_key if self._secret_key is not None else os.environ.get("SECRET_KEY", "")
+        if len(secret.encode("utf-8")) < MIN_SECRET_KEY_BYTES:
+            raise AuthenticationUnavailable(f"SECRET_KEY (at least {MIN_SECRET_KEY_BYTES} bytes) is required for AUTH_PROVIDER=local")
+        return _hkdf_sha256(secret.encode("utf-8"), _HKDF_LABEL + label.encode("ascii"))
+
+    def _selector_hash(self, secret: str) -> str:
+        """What the database stores and looks up instead of the e-mailed/cookie secret."""
+        return hmac.new(self._key("selector"), secret.encode("utf-8"), sha256).hexdigest()
+
+    def _code_mac(self, row_id: UUID, purpose: str, code: str) -> str:
+        # Bound to the row id (not the selector) so a verification cookie can be re-issued without losing the mailed code.
+        return hmac.new(self._key("code"), f"{row_id}:{purpose}:{code}".encode(), sha256).hexdigest()
 
     # -- helpers ------------------------------------------------------------------------------
     @staticmethod
@@ -235,13 +272,18 @@ class LocalAuthGateway:
             session.flush()
         return VerifiedIdentity(provider="local", subject=subject, email=user.email)
 
-    @staticmethod
-    def _issue_code(session: Session, user_id: UUID, purpose: str, *, rotate: bool) -> tuple[LocalAuthToken, str] | None:
-        """New code for (user, purpose), killing the previous one; ``None`` when the budget says not to send.
+    def _issue_code(
+        self, session: Session, user_id: UUID, purpose: str, *, rotate: bool
+    ) -> tuple[LocalAuthToken, str | None, str | None] | None:
+        """New token for (user, purpose), killing the previous one; ``None`` when the budget says not to send.
+
+        Returns ``(row, secret, code)``: ``secret`` is the new high-entropy selector secret (only when rotated, the
+        database keeps its keyed hash), ``code`` the 6-digit code (verification only; a reset link has none).
 
         The guess budget (``attempts``) and the issue budget live on the (user, purpose) row and only reset when
-        the window rolls over, so re-issuing never buys fresh guesses. ``rotate`` gives the e-mailed token a new
-        selector each time (reset); the verification selector stays because it sits in the browser cookie.
+        the window rolls over, so re-issuing never buys fresh guesses. ``rotate`` gives the token a new secret each
+        time (reset, and a fresh login for verification); resending a verification code keeps the secret because it
+        already sits in the browser cookie, and the database cannot give it back.
         """
         now = datetime.now(UTC)
         query = select(LocalAuthToken).where(LocalAuthToken.user_id == user_id, LocalAuthToken.purpose == purpose)
@@ -250,7 +292,7 @@ class LocalAuthGateway:
             try:
                 with session.begin_nested():
                     row = LocalAuthToken(
-                        user_id=user_id, purpose=purpose, selector=secrets.token_urlsafe(16), code_hash="",
+                        user_id=user_id, purpose=purpose, selector_hash=self._selector_hash(secrets.token_urlsafe(32)), code_hash=None,
                         expires_at=now, window_started_at=now, issued_at=now - CODE_REISSUE_COOLDOWN - timedelta(seconds=1),
                         attempts=0, issue_count=0,
                     )
@@ -264,16 +306,20 @@ class LocalAuthGateway:
         if row.issue_count >= MAX_CODE_ISSUES or (_aware(row.issued_at) + CODE_REISSUE_COOLDOWN > now and row.used_at is None):
             session.flush()
             return None
-        code = f"{secrets.randbelow(10**6):06d}"
+        secret = None
         if rotate:
-            row.selector = secrets.token_urlsafe(16)
-        row.code_hash = _code_hash(row.selector, purpose, code)
+            secret = secrets.token_urlsafe(32)
+            row.selector_hash = self._selector_hash(secret)
+        code = None
+        if purpose == "verify":
+            code = f"{secrets.randbelow(10**6):06d}"
+            row.code_hash = self._code_mac(row.id, purpose, code)
         row.expires_at = now + CODE_TTL
         row.used_at = None
         row.issued_at = now
         row.issue_count += 1
         session.flush()
-        return row, code
+        return row, secret, code
 
     def _dispatch(self, *, recipient: str, subject: str, text: str) -> None:
         """Hand the message to a worker thread: success, failure or absence never changes the HTTP answer."""
@@ -293,12 +339,17 @@ class LocalAuthGateway:
         if sent is False:
             logger.error("local auth e-mail not sent: delivery is not configured")
 
-    def _send_verification(self, session: Session, user: User) -> PendingEmailVerification:
-        issued = self._issue_code(session, user.id, "verify", rotate=False)
+    def _send_verification(self, session: Session, user: User, *, rotate: bool = False) -> PendingEmailVerification | None:
+        """``rotate`` (a fresh login) returns the new pending-cookie secret; a resend keeps the cookie and returns ``None``."""
+        issued = self._issue_code(session, user.id, "verify", rotate=rotate)
+        secret = code = None
         if issued is None:  # budget/cooldown: the code already mailed still works; same pending state
             row = session.scalar(select(LocalAuthToken).where(LocalAuthToken.user_id == user.id, LocalAuthToken.purpose == "verify"))
+            if rotate and row is not None:  # the browser needs a cookie it can present: swap the secret, keep the code
+                secret = secrets.token_urlsafe(32)
+                row.selector_hash = self._selector_hash(secret)
         else:
-            row, code = issued
+            row, secret, code = issued
         session.commit()  # the code must exist before the e-mail goes out
         if issued is not None:
             self._dispatch(
@@ -306,45 +357,51 @@ class LocalAuthGateway:
                 subject="Seu código de confirmação",
                 text=f"Seu código de confirmação é {code}. Ele expira em {int(CODE_TTL.total_seconds() // 60)} minutos.",
             )
-        return PendingEmailVerification(token=row.selector, verification_id=f"email_verification_{row.id}")
+        if not rotate:
+            return None
+        return PendingEmailVerification(token=secret, verification_id=f"email_verification_{row.id}")
 
     def _send_reset(self, session: Session, user: User) -> None:
         issued = self._issue_code(session, user.id, "reset", rotate=True)
         session.commit()
         if issued is None:
             return
-        row, code = issued
-        token = f"{row.selector}.{code}"
+        _, token, _ = issued
         # The frontend reads the reset token from /login?token= (same contract as the WorkOS reset URL).
         link = f"\nOu abra: {self._app_url}/login?token={quote(token)}" if self._app_url else ""
         self._dispatch(
             recipient=user.email,
             subject="Defina sua senha",
-            text=f"Use este código para definir sua senha: {token}. Ele expira em {int(CODE_TTL.total_seconds() // 60)} minutos.{link}",
+            text=f"Use este token para definir sua senha: {token}. Ele expira em {int(CODE_TTL.total_seconds() // 60)} minutos.{link}",
         )
 
-    @staticmethod
-    def _consume_code(session: Session, selector: str, purpose: str, code: str, error: str) -> LocalAuthToken:
-        """Constant-time check of a code with expiry, single use and the per-window guess budget."""
-        if not selector or len(selector) > 43:
+    def _consume_code(self, session: Session, secret: str, purpose: str, code: str | None, error: str) -> LocalAuthToken:
+        """Single-use check of a token with expiry, constant-time code comparison and the per-window guess budget.
+
+        ``secret`` is looked up by its keyed hash. A reset link has no code (``code=None``): the 256-bit secret is the
+        whole proof. A verification has the 6-digit code, and every wrong one spends the (user, purpose) budget.
+        """
+        if not secret or len(secret) > _TOKEN_MAX_LENGTH:
             raise AuthenticationRejected(error)
         row = session.scalar(
             select(LocalAuthToken)
-            .where(LocalAuthToken.selector == selector, LocalAuthToken.purpose == purpose)
+            .where(LocalAuthToken.selector_hash == self._selector_hash(secret), LocalAuthToken.purpose == purpose)
             .with_for_update()
         )
         now = datetime.now(UTC)
         if row is None or row.used_at is not None or _aware(row.expires_at) <= now:
             raise AuthenticationRejected(error)
-        if _aware(row.window_started_at) + CODE_WINDOW <= now:
-            row.window_started_at, row.attempts, row.issue_count = now, 0, 0
-        if row.attempts >= MAX_CODE_ATTEMPTS:
-            session.commit()
-            raise AuthenticationRejected(_TOO_MANY_GUESSES)  # the selector is secret, so this is no oracle
-        if not hmac.compare_digest(row.code_hash, _code_hash(row.selector, purpose, code.strip())):
-            row.attempts += 1
-            session.commit()  # persist the failed attempt even though the request ends in an error
-            raise AuthenticationRejected(error)
+        if code is not None:
+            if _aware(row.window_started_at) + CODE_WINDOW <= now:
+                row.window_started_at, row.attempts, row.issue_count = now, 0, 0
+            if row.attempts >= MAX_CODE_ATTEMPTS:
+                session.commit()
+                raise AuthenticationRejected(_TOO_MANY_GUESSES)  # the secret is unguessable, so this is no oracle
+            expected = row.code_hash or ""
+            if not hmac.compare_digest(expected, self._code_mac(row.id, purpose, code.strip())):
+                row.attempts += 1
+                session.commit()  # persist the failed attempt even though the request ends in an error
+                raise AuthenticationRejected(error)
         row.used_at = now
         session.flush()
         return row
@@ -457,7 +514,7 @@ class LocalAuthGateway:
                 # it) must not hand an address-rotating attacker a fresh budget on every owner login.
                 credential.global_failures, credential.global_window_started_at, credential.global_locked_until = 0, None, None
             if credential.email_verified_at is None:
-                return self._send_verification(session, user)
+                return self._send_verification(session, user, rotate=True)
             identity = self._ensure_identity(session, user)
             if device_id is None:
                 identity = replace(identity, device_token=self._issue_device(session, user.id, now))
@@ -502,7 +559,11 @@ class LocalAuthGateway:
     def verify_email(self, *, token: str, code: str, ip_address: str | None, user_agent: str | None):
         with self._transaction() as session:
             # Same lock order as login (credential, then token) so the two can never deadlock.
-            owner = session.scalar(select(LocalAuthToken.user_id).where(LocalAuthToken.selector == token, LocalAuthToken.purpose == "verify"))
+            owner = session.scalar(
+                select(LocalAuthToken.user_id).where(
+                    LocalAuthToken.selector_hash == self._selector_hash(token[:_TOKEN_MAX_LENGTH]), LocalAuthToken.purpose == "verify"
+                )
+            )
             if owner is not None:
                 session.execute(select(LocalCredential.user_id).where(LocalCredential.user_id == owner).with_for_update())
             row = self._consume_code(session, token, "verify", code, _BAD_CODE)
@@ -537,11 +598,8 @@ class LocalAuthGateway:
 
     def confirm_password_reset(self, *, token: str, password: str) -> str:
         check_password_policy(password)
-        selector, _, code = token.partition(".")
-        if not code:
-            raise AuthenticationRejected(_BAD_RESET)
         with self._transaction() as session:
-            row = self._consume_code(session, selector, "reset", code, _BAD_RESET)
+            row = self._consume_code(session, token.strip(), "reset", None, _BAD_RESET)
             credential = session.get(LocalCredential, row.user_id)
             user = session.get(User, row.user_id)
             if credential is None or user is None:

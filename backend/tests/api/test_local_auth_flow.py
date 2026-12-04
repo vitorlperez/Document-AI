@@ -27,6 +27,7 @@ class CapturingEmail:
 
 @pytest.fixture()
 def local_api(monkeypatch):
+    monkeypatch.setenv("SECRET_KEY", "api-test-secret-key-0123456789abcdef0123456789")
     monkeypatch.setenv("DATABASE_URL", URL)
     main = importlib.import_module("app.main")
     settings = Settings(database_url=URL, public_app_url="http://app.example.com", environment="development", auth_provider="local")
@@ -47,7 +48,7 @@ def local_api(monkeypatch):
 def test_register_set_password_login_and_me(local_api):
     client, email = local_api
     assert client.post("/auth/register", json={"email": "owner@example.com"}).json() == {"status": "registration_pending"}
-    token = re.search(r"([\w-]{22}\.\d{6})", email.messages[-1]).group(1)
+    token = re.search(r"senha: (\S+)\. Ele", email.messages[-1]).group(1)
     assert client.get("/me").status_code == 401
     confirmed = client.post("/auth/password-reset/confirm", json={"token": token, "password": "a long enough passphrase"})
     assert confirmed.json()["status"] == "password_reset"
@@ -77,7 +78,7 @@ def test_password_reset_revokes_existing_sessions(local_api):
     assert client.get("/me").status_code == 200
     stolen = client.cookies.get(client.app.state.settings.auth_session_cookie_name)
     assert client.post("/auth/password-reset", json={"email": "owner@example.com"}).json() == {"status": "sent"}
-    token = re.search(r"([\w-]{22}\.\d{6})", email.messages[-1]).group(1)
+    token = re.search(r"senha: (\S+)\. Ele", email.messages[-1]).group(1)
     client.post("/auth/password-reset/confirm", json={"token": token, "password": "another long passphrase"})
     client.cookies.set(client.app.state.settings.auth_session_cookie_name, stolen)
     assert client.get("/me").status_code == 401

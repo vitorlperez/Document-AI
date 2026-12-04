@@ -69,7 +69,7 @@ def cloud(monkeypatch):
 
 def _signup(client, email, address):
     assert client.post("/auth/register", json={"email": address}).json() == {"status": "registration_pending"}
-    token = re.search(r"([\w-]{22}\.\d{6})", email.messages[-1]).group(1)
+    token = re.search(r"senha: (\S+)\. Ele", email.messages[-1]).group(1)
     assert client.post("/auth/password-reset/confirm", json={"token": token, "password": PASSWORD}).status_code == 200
     login = client.post("/auth/password", json={"email": address, "password": PASSWORD})
     if login.json() == {"status": "email_verification_required"}:
@@ -223,7 +223,7 @@ def test_invitation_is_revalidated_at_sign_in(self_host):  # audit BAIXA
     _invite(factory, "guest@example.com")
     guest = TestClient(client.app)
     assert guest.post("/auth/register", json={"email": "guest@example.com"}).status_code == 200
-    token = re.search(r"([\w-]{22}\.\d{6})", email.messages[-1]).group(1)
+    token = re.search(r"senha: (\S+)\. Ele", email.messages[-1]).group(1)
     assert guest.post("/auth/password-reset/confirm", json={"token": token, "password": PASSWORD}).status_code == 200
     with factory.begin() as session:
         session.execute(update(MembershipInvitation).values(revoked_at=datetime.now(UTC)))
