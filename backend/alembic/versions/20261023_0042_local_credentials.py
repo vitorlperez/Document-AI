@@ -17,6 +17,9 @@ def upgrade() -> None:
         sa.Column("user_id", postgresql.UUID(as_uuid=True), primary_key=True),
         sa.Column("password_hash", sa.String(512), nullable=True),
         sa.Column("email_verified_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("global_failures", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("global_window_started_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("global_locked_until", sa.DateTime(timezone=True), nullable=True),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
     )

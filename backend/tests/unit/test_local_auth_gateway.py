@@ -18,6 +18,7 @@ from app.identity.auth import (
 from app.identity.local_gateway import (
     LocalAuthGateway,
     _aware,
+    _client_hash,
     _InlineExecutor,
     hash_password,
     verify_password,
@@ -126,6 +127,71 @@ def test_backoff_is_per_account_and_client_so_the_owner_is_never_locked_out(env)
         row.locked_until = datetime.now(UTC) - timedelta(seconds=1)
         session.commit()
     assert gateway.authenticate_password(email="owner@example.test", password=PASSWORD, **attacker).provider == "local"
+
+
+def test_account_wide_layer_stops_guessing_spread_over_many_addresses(env):
+    """Auditor PoC: 100 addresses x 4 guesses never hit the per-address backoff; the account layer must."""
+    gateway, factory, _ = env
+    mint(gateway)
+    rejected = set()
+    for n in range(100):
+        for _ in range(4):
+            with pytest.raises(AuthenticationRejected) as error:
+                gateway.authenticate_password(email="owner@example.test", password="wrong password!!", ip_address=f"198.51.100.{n}", user_agent=None)
+            rejected.add(str(error.value))
+    with factory() as session:
+        credential = session.scalars(select(LocalCredential)).one()
+        assert not session.scalars(select(LocalLoginFailure).where(LocalLoginFailure.locked_until.is_not(None))).all()
+        assert credential.global_failures >= 20 and credential.global_locked_until is not None
+        assert _aware(credential.global_locked_until) - datetime.now(UTC) <= timedelta(minutes=15)
+    with pytest.raises(AuthenticationRejected) as locked:  # even the right password, from an address never seen
+        gateway.authenticate_password(email="owner@example.test", password=PASSWORD, ip_address="192.0.2.99", user_agent=None)
+    assert rejected == {str(locked.value)}  # same answer as a wrong password: no oracle
+    with factory() as session:  # the delay expires: the owner gets in and both layers reset
+        credential = session.scalars(select(LocalCredential)).one()
+        credential.global_locked_until = datetime.now(UTC) - timedelta(seconds=1)
+        session.commit()
+    assert gateway.authenticate_password(email="owner@example.test", password=PASSWORD, ip_address="192.0.2.99", user_agent=None).provider == "local"
+    with factory() as session:
+        credential = session.scalars(select(LocalCredential)).one()
+        assert (credential.global_failures, credential.global_locked_until) == (0, None)
+
+
+def test_account_wide_delay_doubles_and_is_capped_and_window_rolls_over(env):
+    gateway, factory, _ = env
+    user_id = mint(gateway)
+    now = datetime.now(UTC)
+    with factory() as session:
+        for _ in range(24):
+            LocalAuthGateway._record_failure(session, user_id, "c", now)
+        session.commit()
+        credential = session.scalars(select(LocalCredential)).one()
+        assert credential.global_failures == 24
+        assert timedelta(minutes=15) >= _aware(credential.global_locked_until) - now >= timedelta(minutes=15) - timedelta(seconds=1)
+        credential.global_window_started_at = now - timedelta(hours=25)
+        session.commit()
+        LocalAuthGateway._record_failure(session, user_id, "c", now)
+        session.commit()
+        assert session.scalars(select(LocalCredential)).one().global_failures == 1  # 24 h window rolled over
+
+
+def test_ipv6_clients_collapse_to_their_slash_64():
+    assert _client_hash("2001:db8::1") == _client_hash("2001:db8::ffff:2")
+    assert _client_hash("2001:db8::1") != _client_hash("2001:db9::1")
+    assert _client_hash("198.51.100.1") != _client_hash("198.51.100.2")
+
+
+def test_exhausted_code_budget_has_its_own_message(env):
+    gateway, _, email = env
+    mint(gateway)
+    token = reset_token(gateway, email)
+    selector, code = token.split(".")
+    wrong = "000000" if code != "000000" else "111111"
+    for _ in range(5):
+        with pytest.raises(AuthenticationRejected):
+            gateway.confirm_password_reset(token=f"{selector}.{wrong}", password="a brand new passphrase")
+    with pytest.raises(AuthenticationRejected, match="Muitas tentativas com este código"):
+        gateway.confirm_password_reset(token=token, password="a brand new passphrase")
 
 
 def test_failure_counter_increments_atomically_and_delay_grows(env):

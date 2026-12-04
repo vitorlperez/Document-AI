@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import base64
 import hmac
+import ipaddress
 import logging
 import secrets
 import threading
@@ -31,7 +32,7 @@ from hashlib import scrypt, sha256
 from urllib.parse import quote
 from uuid import UUID
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import case, delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -70,11 +71,16 @@ CODE_REISSUE_COOLDOWN = timedelta(seconds=60)
 BACKOFF_THRESHOLD = 5  # failures from one (account, client) before delays start
 BACKOFF_BASE = timedelta(seconds=30)
 BACKOFF_MAX = timedelta(minutes=15)
+GLOBAL_WINDOW = timedelta(hours=24)
+GLOBAL_THRESHOLD = 20  # failures per account in the window, from ANY client, before the account-wide delay starts
+GLOBAL_BASE = timedelta(minutes=1)
+GLOBAL_MAX = timedelta(minutes=15)
 _SCRYPT_SLOTS = threading.BoundedSemaphore(4)  # each hash takes 32 MiB; bound the concurrent ones
 _SCRYPT_WAIT_SECONDS = 5
 
 GENERIC_REJECTION = "Não foi possível autenticar. Confira os dados e tente novamente."
 _BAD_CODE = "Código inválido ou expirado. Solicite um novo código."
+_TOO_MANY_GUESSES = "Muitas tentativas com este código. Aguarde alguns minutos e solicite um novo código."
 _BAD_RESET = "Este link expirou ou é inválido. Solicite outro link."
 _BAD_PASSWORD = "A senha deve ter entre 8 e 1024 caracteres."
 
@@ -139,7 +145,15 @@ def _code_hash(selector: str, purpose: str, code: str) -> str:
 
 
 def _client_hash(ip_address: str | None) -> str:
-    return sha256((ip_address or "unknown").encode()).hexdigest()
+    """Hash of the client address; IPv6 collapses to its /64 so one subscriber is one client."""
+    client = ip_address or "unknown"
+    try:
+        address = ipaddress.ip_address(client)
+        if address.version == 6:
+            client = str(ipaddress.ip_network(f"{address}/64", strict=False))
+    except ValueError:
+        pass
+    return sha256(client.encode()).hexdigest()
 
 
 class _InlineExecutor:
@@ -186,15 +200,18 @@ class LocalAuthGateway:
 
     # -- helpers ------------------------------------------------------------------------------
     @staticmethod
-    def _credential_for_email(session: Session, email: str) -> tuple[User, LocalCredential] | None:
+    def _credential_for_email(session: Session, email: str, *, lock: bool = False) -> tuple[User, LocalCredential] | None:
         # Prefer an account that already has a password, then the oldest: a concurrent-signup duplicate never wins.
-        row = session.execute(
+        query = (
             select(User, LocalCredential)
             .join(LocalCredential, LocalCredential.user_id == User.id)
             .where(User.email == email)
             .order_by(LocalCredential.password_hash.is_(None), User.created_at, User.id)
             .limit(1)
-        ).first()
+        )
+        if lock:  # serialises concurrent guesses on one account so a burst cannot beat the backoff check
+            query = query.with_for_update(of=LocalCredential)
+        row = session.execute(query).first()
         return (row[0], row[1]) if row else None
 
     @staticmethod
@@ -313,7 +330,7 @@ class LocalAuthGateway:
             row.window_started_at, row.attempts, row.issue_count = now, 0, 0
         if row.attempts >= MAX_CODE_ATTEMPTS:
             session.commit()
-            raise AuthenticationRejected(error)
+            raise AuthenticationRejected(_TOO_MANY_GUESSES)  # the selector is secret, so this is no oracle
         if not hmac.compare_digest(row.code_hash, _code_hash(row.selector, purpose, code.strip())):
             row.attempts += 1
             session.commit()  # persist the failed attempt even though the request ends in an error
@@ -349,6 +366,19 @@ class LocalAuthGateway:
         if count >= BACKOFF_THRESHOLD:
             delay = min(BACKOFF_BASE * 2 ** (count - BACKOFF_THRESHOLD), BACKOFF_MAX)
             session.execute(update(LocalLoginFailure).where(*where).values(locked_until=now + delay))
+        # Account-wide layer: changing address never resets it. Atomic, windowed counter (24 h).
+        stale = (LocalCredential.global_window_started_at.is_(None)) | (
+            LocalCredential.global_window_started_at <= now - GLOBAL_WINDOW
+        )
+        total = session.execute(
+            update(LocalCredential).where(LocalCredential.user_id == user_id).values(
+                global_failures=case((stale, 1), else_=LocalCredential.global_failures + 1),
+                global_window_started_at=case((stale, now), else_=LocalCredential.global_window_started_at),
+            ).returning(LocalCredential.global_failures)
+        ).scalar() or 1
+        if total >= GLOBAL_THRESHOLD:
+            delay = min(GLOBAL_BASE * 2 ** min(total - GLOBAL_THRESHOLD, 16), GLOBAL_MAX)
+            session.execute(update(LocalCredential).where(LocalCredential.user_id == user_id).values(global_locked_until=now + delay))
 
     # -- Protocol -----------------------------------------------------------------------------
     def authenticate_password(self, *, email: str, password: str, ip_address: str | None, user_agent: str | None):
@@ -357,7 +387,7 @@ class LocalAuthGateway:
         email = canonical_email(email)
         client = _client_hash(ip_address)
         with self._transaction() as session:
-            found = self._credential_for_email(session, email)
+            found = self._credential_for_email(session, email, lock=True)
             now = datetime.now(UTC)
             if found is None or not found[1].password_hash:
                 verify_password(password, _dummy_password_hash())
@@ -365,7 +395,9 @@ class LocalAuthGateway:
             user, credential = found
             # Backoff is per (account, client address): an attacker delays only themselves, never the owner
             # elsewhere. A backed-off client still pays one scrypt and gets the wrong-password answer.
-            backed_off = self._is_backed_off(session, user.id, client, now)
+            backed_off = self._is_backed_off(session, user.id, client, now) or (
+                credential.global_locked_until is not None and _aware(credential.global_locked_until) > now
+            )
             matches = verify_password(password, credential.password_hash if not backed_off else _dummy_password_hash())
             if backed_off or not matches:
                 if not backed_off:
@@ -373,6 +405,7 @@ class LocalAuthGateway:
                     session.commit()
                 raise AuthenticationRejected(GENERIC_REJECTION)
             session.execute(delete(LocalLoginFailure).where(LocalLoginFailure.user_id == user.id, LocalLoginFailure.client_hash == client))
+            credential.global_failures, credential.global_window_started_at, credential.global_locked_until = 0, None, None
             if credential.email_verified_at is None:
                 return self._send_verification(session, user)
             return self._ensure_identity(session, user)
@@ -456,6 +489,7 @@ class LocalAuthGateway:
             credential.password_hash = hash_password(password)
             credential.updated_at = datetime.now(UTC)
             session.execute(delete(LocalLoginFailure).where(LocalLoginFailure.user_id == user.id))
+            credential.global_failures, credential.global_window_started_at, credential.global_locked_until = 0, None, None
             if credential.email_verified_at is None:
                 credential.email_verified_at = datetime.now(UTC)  # the code reached the mailbox
             self._ensure_identity(session, user)

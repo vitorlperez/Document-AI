@@ -50,6 +50,10 @@ class LocalCredential(Base):
     # Versioned, self-describing hash: "scrypt$v1$n=<n>,r=<r>,p=<p>$<salt_b64>$<hash_b64>"; NULL until the owner sets a password.
     password_hash: Mapped[str | None] = mapped_column(String(512), nullable=True)
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Account-wide layer, independent of the client address: failures in a 24 h window, then exponential delay.
+    global_failures: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    global_window_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    global_locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(), default=lambda: datetime.now(UTC)
     )
