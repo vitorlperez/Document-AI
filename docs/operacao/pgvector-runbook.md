@@ -7,8 +7,6 @@ Escopo desta entrega: migração `20260930_0020_pgvector_expand`, dual-write em 
 - `CREATE EXTENSION IF NOT EXISTS vector` exige superuser ou extensão *trusted* disponível para o usuário da `DATABASE_URL`. Disponibilidade local não prova permissão no destino.
 - Local/CI: `docker-compose.yml` usa `pgvector/pgvector:pg16`.
 - Railway: template Postgres com pgvector ou imagem `pgvector/pgvector:pg16` (`docs/deployment/railway-production.md`).
-- Render: extensão suportada no Postgres gerenciado (`docs/deployment/free-pilot-render.md`).
-- Oracle: trocar a imagem no compose de produção, que ainda não está versionado (`docs/deployment/oracle-always-free.md`).
 - Conferência: `SELECT extversion FROM pg_extension WHERE extname = 'vector';` (≥ 0.8.0 só é exigido se D7 levar a HNSW).
 
 ## Sequência (release R2)
@@ -23,7 +21,7 @@ Escopo desta entrega: migração `20260930_0020_pgvector_expand`, dual-write em 
 6. Paridade em staging: `tests/integration/test_pgvector_search.py` e `scripts/profile_retrieval_eval.py` antes e depois (as citações não podem piorar).
 7. Canário: `VECTOR_BACKEND=pgvector` em um ambiente. A pergunta passa a buscar só `(id, similaridade)` do banco, sem trafegar os vetores.
 
-**Atualização 2026-10-01:** `pgvector` virou o padrão. `PgVectorSimilarity` usa `coalesce(embedding_vec, (embedding::text)::vector)`, então um trecho que o backfill ainda não alcançou é pontuado a partir do JSON na consulta, em vez de sumir da busca semântica (`tests/integration/test_pgvector_search.py::test_pgvector_scores_chunks_the_backfill_has_not_reached`, Δ ≤ 1e-5 contra Python). O backfill continua recomendado só por desempenho. As imagens (`backend/Dockerfile`, `backend/Dockerfile.render`) não copiam `scripts/`: rode o backfill a partir de um checkout do repositório com a `DATABASE_URL` de produção (por exemplo `railway run` ou o shell do host do worker).
+**Atualização 2026-10-01:** `pgvector` virou o padrão. `PgVectorSimilarity` usa `coalesce(embedding_vec, (embedding::text)::vector)`, então um trecho que o backfill ainda não alcançou é pontuado a partir do JSON na consulta, em vez de sumir da busca semântica (`tests/integration/test_pgvector_search.py::test_pgvector_scores_chunks_the_backfill_has_not_reached`, Δ ≤ 1e-5 contra Python). O backfill continua recomendado só por desempenho. A imagem (`backend/Dockerfile`) não copia `scripts/`: rode o backfill a partir de um checkout do repositório com a `DATABASE_URL` de produção (por exemplo `railway run` ou o shell do host do worker).
 
 ## Rollback
 

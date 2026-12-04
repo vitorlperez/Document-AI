@@ -38,5 +38,5 @@ Connect → CIMD habilitado; Resource Indicator = `MCP_RESOURCE_URL`; DCR habili
 
 - Timeout do proxy ≥ 60 s; resultado de tool ≤ 100.000 caracteres (`MAX_FETCH_CHARS`); tools só fazem SQL.
 - Cada chamada gera uma linha em `api_audit_events` (`channel='mcp'`) sem conteúdo. Alerte sobre taxa de 401/403/429 e p95.
-- O MCP **não** roda no plano gratuito da Render (adormece): use Railway ou Render pago.
+- O MCP **não** deve rodar em plano que adormece: use Railway.
 - Habilitação: Owner/Admin liga `PUT /organizations/{id}/mcp-settings {"mcp_enabled": true}`; cada membro vincula sua organização com `PUT /organizations/{id}/mcp-connection`.
