@@ -47,11 +47,9 @@ class LocalCredential(Base):
     user_id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
-    # Versioned, self-describing hash: "scrypt$v1$<n>$<r>$<p>$<salt_b64>$<hash_b64>"; NULL until the owner sets a password.
+    # Versioned, self-describing hash: "scrypt$v1$n=<n>,r=<r>,p=<p>$<salt_b64>$<hash_b64>"; NULL until the owner sets a password.
     password_hash: Mapped[str | None] = mapped_column(String(512), nullable=True)
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    failed_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
-    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(), default=lambda: datetime.now(UTC)
     )
@@ -67,10 +65,32 @@ class LocalAuthToken(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
         Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
     purpose: Mapped[str] = mapped_column(String(16), nullable=False)
+    # Random, rotated on every reset issue: the public half of the e-mailed token ("<selector>.<code>").
+    selector: Mapped[str] = mapped_column(String(43), nullable=False, unique=True)
     code_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Guess budget for (user, purpose): NOT reset by re-issuing, only when the window rolls over.
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    issue_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    window_started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class LocalLoginFailure(Base):
+    """Password-failure counter per (account, client): backoff hits the attacker's address, not the owner."""
+
+    __tablename__ = "local_login_failures"
+
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    client_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    failed_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), default=lambda: datetime.now(UTC)
+    )
 
 
 Index("uq_local_auth_tokens_user_purpose", LocalAuthToken.user_id, LocalAuthToken.purpose, unique=True)

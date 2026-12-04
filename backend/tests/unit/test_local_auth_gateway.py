@@ -11,13 +11,25 @@ from app.core.models import Base
 from app.identity import local_gateway
 from app.identity.auth import (
     AuthenticationRejected,
-    AuthenticationUnavailable,
     IdentityService,
     PendingEmailVerification,
     VerifiedIdentity,
 )
-from app.identity.local_gateway import LocalAuthGateway, hash_password, verify_password
-from app.identity.models import AuthIdentity, LocalAuthToken, LocalCredential, User, UserSession
+from app.identity.local_gateway import (
+    LocalAuthGateway,
+    _aware,
+    _InlineExecutor,
+    hash_password,
+    verify_password,
+)
+from app.identity.models import (
+    AuthIdentity,
+    LocalAuthToken,
+    LocalCredential,
+    LocalLoginFailure,
+    User,
+    UserSession,
+)
 
 PASSWORD = "correct horse battery"
 
@@ -37,7 +49,7 @@ def env():
     Base.metadata.create_all(engine)
     factory = sessionmaker(bind=engine, expire_on_commit=False)
     email = CapturingEmail()
-    yield LocalAuthGateway(session_factory=factory, email_delivery=email), factory, email
+    yield LocalAuthGateway(session_factory=factory, email_delivery=email, executor=_InlineExecutor()), factory, email
     engine.dispose()
 
 
@@ -94,27 +106,43 @@ def test_oversized_password_is_rejected_before_scrypt(env, monkeypatch):
         gateway.confirm_password_reset(token="a.b", password="é" * 600)
 
 
-def test_account_locks_after_repeated_failures_without_an_oracle(env):
+def test_backoff_is_per_account_and_client_so_the_owner_is_never_locked_out(env):
     gateway, factory, _ = env
     mint(gateway)
+    attacker = {"ip_address": "203.0.113.9", "user_agent": None}
     messages = set()
     for _ in range(5):
         with pytest.raises(AuthenticationRejected) as error:
-            login(gateway, password="wrong password!!")
+            gateway.authenticate_password(email="owner@example.test", password="wrong password!!", **attacker)
         messages.add(str(error.value))
-    with pytest.raises(AuthenticationRejected) as locked:  # correct password, but locked
-        login(gateway)
-    assert messages == {str(locked.value)}
+    with pytest.raises(AuthenticationRejected) as backed_off:  # right password, but this client is in backoff
+        gateway.authenticate_password(email="owner@example.test", password=PASSWORD, **attacker)
+    assert messages == {str(backed_off.value)}
+    owner = gateway.authenticate_password(email="owner@example.test", password=PASSWORD, ip_address="198.51.100.7", user_agent=None)
+    assert owner.provider == "local"  # the owner, from another address, is unaffected
     with factory() as session:
-        credential = session.scalars(select(LocalCredential)).one()
-        credential.locked_until = datetime.now(UTC) - timedelta(seconds=1)
+        row = session.scalars(select(LocalLoginFailure)).one()
+        assert row.failed_attempts == 5 and row.locked_until is not None
+        row.locked_until = datetime.now(UTC) - timedelta(seconds=1)
         session.commit()
-    assert login(gateway).provider == "local"
+    assert gateway.authenticate_password(email="owner@example.test", password=PASSWORD, **attacker).provider == "local"
+
+
+def test_failure_counter_increments_atomically_and_delay_grows(env):
+    gateway, factory, _ = env
+    user_id = mint(gateway)
+    with factory() as session:
+        for _ in range(7):
+            LocalAuthGateway._record_failure(session, user_id, "client", datetime.now(UTC))
+        session.commit()
+        row = session.scalars(select(LocalLoginFailure)).one()
+        assert row.failed_attempts == 7
+        assert _aware(row.locked_until) - datetime.now(UTC) > timedelta(minutes=1)  # 30s * 2**2 = 2 min
 
 
 def reset_token(gateway, email_port, email="owner@example.test"):
     gateway.request_password_reset(email=email)
-    return re.search(r"([0-9a-f-]{36}\.\d{6})", email_port.messages[-1]["text"]).group(1)
+    return re.search(r"([\w-]{22}\.\d{6})", email_port.messages[-1]["text"]).group(1)
 
 
 def test_reset_sets_password_revokes_sessions_and_token_is_single_use(env):
@@ -136,12 +164,13 @@ def test_reset_sets_password_revokes_sessions_and_token_is_single_use(env):
         gateway.confirm_password_reset(token=token, password="yet another passphrase")  # reused
 
 
-def test_reset_rejects_short_password_and_unknown_email_is_silent(env):
+def test_reset_rejects_short_password_with_a_clear_message_and_unknown_email_is_silent(env):
     gateway, _, email = env
     mint(gateway)
     token = reset_token(gateway, email)
-    with pytest.raises(AuthenticationRejected):
+    with pytest.raises(AuthenticationRejected, match="entre 8 e 1024"):
         gateway.confirm_password_reset(token=token, password="short")
+    assert gateway.confirm_password_reset(token=token, password="8chars!!")  # the route/UI contract: 8 is enough
     gateway.request_password_reset(email="nobody@example.test")
     assert len(email.messages) == 1  # nothing sent, nothing raised
 
@@ -160,22 +189,73 @@ def test_codes_are_stored_only_as_hashes_and_expire(env):
         gateway.confirm_password_reset(token=token, password="a brand new passphrase")
 
 
-def test_attempt_cap_blocks_even_the_right_code_and_reissue_invalidates_the_old_one(env):
-    gateway, _, email = env
+def backdate(factory, **fields):
+    with factory() as session:
+        row = session.scalars(select(LocalAuthToken).where(LocalAuthToken.purpose == "reset")).one()
+        for name, delta in fields.items():
+            setattr(row, name, getattr(row, name) - delta)
+        session.commit()
+
+
+def test_reissue_does_not_refill_the_guess_budget(env):
+    """Auditor PoC: re-issuing used to reset attempts, so one old link meant unlimited guesses."""
+    gateway, factory, email = env
     mint(gateway)
     token = reset_token(gateway, email)
-    token_id, code = token.split(".")
-    wrong = f"{token_id}.{'000000' if code != '000000' else '111111'}"
+    selector, code = token.split(".")
+    wrong = "000000" if code != "000000" else "111111"
     for _ in range(5):
         with pytest.raises(AuthenticationRejected):
-            gateway.confirm_password_reset(token=wrong, password="a brand new passphrase")
+            gateway.confirm_password_reset(token=f"{selector}.{wrong}", password="a brand new passphrase")
     with pytest.raises(AuthenticationRejected):
-        gateway.confirm_password_reset(token=token, password="a brand new passphrase")
-    new_token = reset_token(gateway, email)  # re-issue resets attempts and replaces the code
-    if new_token != token:
-        with pytest.raises(AuthenticationRejected):
-            gateway.confirm_password_reset(token=token, password="a brand new passphrase")
+        gateway.confirm_password_reset(token=token, password="a brand new passphrase")  # budget spent: even the right code
+    backdate(factory, issued_at=timedelta(minutes=2))
+    new_token = reset_token(gateway, email)
+    new_selector = new_token.split(".")[0]
+    assert new_selector != selector  # the selector rotates on every issue
+    with pytest.raises(AuthenticationRejected):
+        gateway.confirm_password_reset(token=token, password="a brand new passphrase")  # old link is dead
+    with pytest.raises(AuthenticationRejected):  # attempts were NOT reset by the re-issue
+        gateway.confirm_password_reset(token=new_token, password="a brand new passphrase")
+    with factory() as session:
+        assert session.scalars(select(LocalAuthToken)).one().attempts >= 5
+    backdate(factory, window_started_at=timedelta(minutes=16))  # the window rolls over: budget returns
     assert gateway.confirm_password_reset(token=new_token, password="a brand new passphrase")
+
+
+def test_reissue_is_rate_limited_by_cooldown_and_hourly_budget(env):
+    gateway, factory, email = env
+    mint(gateway)
+    gateway.request_password_reset(email="owner@example.test")
+    gateway.request_password_reset(email="owner@example.test")  # within the cooldown: silently skipped
+    assert len(email.messages) == 1
+    for _ in range(10):
+        backdate(factory, issued_at=timedelta(minutes=2))
+        gateway.request_password_reset(email="owner@example.test")
+    assert len(email.messages) == 5  # MAX_CODE_ISSUES per window
+
+
+def test_reset_answers_alike_even_when_the_mail_provider_fails(env):
+    gateway, factory, _ = env
+    mint(gateway)
+
+    class Broken:
+        def send_email(self, **kwargs):
+            raise RuntimeError("provider down: owner@example.test 123456")
+
+    broken = LocalAuthGateway(session_factory=factory, email_delivery=Broken(), executor=_InlineExecutor())
+    broken.request_password_reset(email="owner@example.test")  # exists: no error
+    broken.request_password_reset(email="nobody@example.test")  # unknown: same
+    broken.register_account(email="owner@example.test", ip_address=None, user_agent=None)
+
+
+def test_email_link_targets_the_login_page_the_frontend_reads(env):
+    _, factory, email = env
+    gateway = LocalAuthGateway(session_factory=factory, email_delivery=email, app_url="https://app.example.com/", executor=_InlineExecutor())
+    gateway.register_account(email="new@example.com", ip_address=None, user_agent=None)
+    token = re.search(r"([\w-]{22}\.\d{6})", email.messages[-1]["text"]).group(1)
+    assert f"https://app.example.com/login?token={token}" in email.messages[-1]["text"]
+    assert "/reset-password" not in email.messages[-1]["text"]
 
 
 def test_unverified_account_must_verify_with_a_one_time_code(env):
@@ -186,8 +266,10 @@ def test_unverified_account_must_verify_with_a_one_time_code(env):
     code = re.search(r"é (\d{6})", email.messages[-1]["text"]).group(1)
     with pytest.raises(AuthenticationRejected):
         gateway.verify_email(token=pending.token, code="12345" if code != "12345" else "54321", ip_address=None, user_agent=None)
+    assert pending.verification_id.startswith("email_verification_")  # shape the route's signed context requires
     gateway.resend_verification(verification_id=pending.verification_id)
     code = re.search(r"é (\d{6})", email.messages[-1]["text"]).group(1)
+    assert code  # (resend inside the cooldown keeps the mailed code; it must still verify)
     identity = gateway.verify_email(token=pending.token, code=code, ip_address=None, user_agent=None)
     assert identity.provider == "local" and identity.subject == str(user_id)
     with pytest.raises(AuthenticationRejected):
@@ -209,7 +291,7 @@ def test_register_creates_no_password_and_answers_alike_for_existing_addresses(e
         login(gateway, email="new@example.test")
 
 
-def test_secrets_are_never_logged_and_unconfigured_email_fails_closed(env, caplog):
+def test_secrets_are_never_logged_and_unconfigured_email_never_changes_the_answer(env, caplog):
     gateway, factory, email = env
     mint(gateway)
     caplog.set_level(logging.DEBUG)
@@ -217,6 +299,6 @@ def test_secrets_are_never_logged_and_unconfigured_email_fails_closed(env, caplo
     with pytest.raises(AuthenticationRejected):
         login(gateway, password="wrong password!!")
     assert PASSWORD not in caplog.text and token.split(".")[1] not in caplog.text and "wrong password" not in caplog.text
-    silent = LocalAuthGateway(session_factory=factory, email_delivery=None)
-    with pytest.raises(AuthenticationUnavailable):
-        silent.register_account(email="x@example.test", ip_address=None, user_agent=None)
+    silent = LocalAuthGateway(session_factory=factory, email_delivery=None, executor=_InlineExecutor())
+    silent.register_account(email="x@example.test", ip_address=None, user_agent=None)  # same 200, error is logged
+    assert "no e-mail delivery configured" in caplog.text

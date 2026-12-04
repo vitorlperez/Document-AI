@@ -10,7 +10,7 @@ from sqlalchemy.pool import StaticPool
 from app.access.ratelimit import InMemoryRateLimiter
 from app.core.config import Settings
 from app.core.models import Base
-from app.identity.local_gateway import LocalAuthGateway
+from app.identity.local_gateway import LocalAuthGateway, _InlineExecutor
 
 URL = "postgresql+psycopg://test_user:not-a-secret@localhost:5432/test_db"
 
@@ -36,7 +36,7 @@ def local_api(monkeypatch):
     factory = sessionmaker(bind=engine, expire_on_commit=False)
     email = CapturingEmail()
     app.state.session_factory = factory
-    app.state.auth_gateway = LocalAuthGateway(session_factory=factory, email_delivery=email)
+    app.state.auth_gateway = LocalAuthGateway(session_factory=factory, email_delivery=email, executor=_InlineExecutor())
     app.state.rate_limiter = InMemoryRateLimiter()
     with TestClient(app) as client:
         yield client, email
@@ -46,7 +46,7 @@ def local_api(monkeypatch):
 def test_register_set_password_login_and_me(local_api):
     client, email = local_api
     assert client.post("/auth/register", json={"email": "owner@example.com"}).json() == {"status": "registration_pending"}
-    token = re.search(r"([0-9a-f-]{36}\.\d{6})", email.messages[-1]).group(1)
+    token = re.search(r"([\w-]{22}\.\d{6})", email.messages[-1]).group(1)
     assert client.get("/me").status_code == 401
     confirmed = client.post("/auth/password-reset/confirm", json={"token": token, "password": "a long enough passphrase"})
     assert confirmed.json()["status"] == "password_reset"
@@ -76,7 +76,16 @@ def test_password_reset_revokes_existing_sessions(local_api):
     assert client.get("/me").status_code == 200
     stolen = client.cookies.get(client.app.state.settings.auth_session_cookie_name)
     assert client.post("/auth/password-reset", json={"email": "owner@example.com"}).json() == {"status": "sent"}
-    token = re.search(r"([0-9a-f-]{36}\.\d{6})", email.messages[-1]).group(1)
+    token = re.search(r"([\w-]{22}\.\d{6})", email.messages[-1]).group(1)
     client.post("/auth/password-reset/confirm", json={"token": token, "password": "another long passphrase"})
     client.cookies.set(client.app.state.settings.auth_session_cookie_name, stolen)
     assert client.get("/me").status_code == 401
+
+
+def test_resend_verification_works_through_the_route(local_api):
+    client, email = local_api
+    client.app.state.auth_gateway.create_account(email="late@example.com", password="a long enough passphrase", verified=False)
+    assert client.post("/auth/password", json={"email": "late@example.com", "password": "a long enough passphrase"}).status_code == 200
+    assert client.post("/auth/verify-email/resend").json() == {"status": "sent"}  # was 400: id lacked the route's prefix
+    code = re.search(r"é (\d{6})", email.messages[0]).group(1)
+    assert client.post("/auth/verify-email", json={"code": code}).json()["status"] == "authenticated"
