@@ -38,7 +38,7 @@ _principal: contextvars.ContextVar[Principal] = contextvars.ContextVar("mcp_prin
 class McpAuthMiddleware:
     """Bearer validation, per-call principal resolution and rate limiting in front of the MCP endpoint."""
 
-    def __init__(self, app: ASGIApp, *, path: str, metadata_url: str, verifier: AuthKitTokenVerifier,
+    def __init__(self, app: ASGIApp, *, path: str, metadata_url: str, verifier: AuthKitTokenVerifier | None,
                  session_factory, rate_limiter: RateLimiter, limit: int, audit: AuditWriter, static_keys: bool = False,
                  auth_provider: str = "workos"):
         self.app, self.path, self.metadata_url = app, path, metadata_url
@@ -108,7 +108,7 @@ class McpAuthMiddleware:
 
 
 def build_mcp_app(settings: Settings, session_factory, rate_limiter: RateLimiter,
-                  verifier: AuthKitTokenVerifier) -> Starlette:
+                  verifier: AuthKitTokenVerifier | None) -> Starlette:
     resource = urlsplit(settings.mcp_resource_url or "")
     path = resource.path or "/mcp"
     origin = f"{resource.scheme}://{resource.netloc}"
@@ -160,10 +160,10 @@ def build_mcp_app(settings: Settings, session_factory, rate_limiter: RateLimiter
     )
 
     async def protected_resource(_request):
-        return JSONResponse({
-            "resource": settings.mcp_resource_url, "authorization_servers": [settings.mcp_issuer_url],
-            "bearer_methods_supported": ["header"], "scopes_supported": [],
-        })
+        body = {"resource": settings.mcp_resource_url, "bearer_methods_supported": ["header"], "scopes_supported": []}
+        if settings.auth_provider != "local":  # a local instance has no authorization server to advertise
+            body["authorization_servers"] = [settings.mcp_issuer_url]
+        return JSONResponse(body)
 
     async def live(_request):
         return PlainTextResponse("ok")
@@ -184,11 +184,20 @@ def _uuid(value):
 
 def _build_from_settings() -> Starlette:
     settings = get_settings()
-    if not (settings.mcp_resource_url and settings.mcp_issuer_url and settings.mcp_jwks_url):
-        raise RuntimeError("MCP_RESOURCE_URL, MCP_ISSUER_URL and MCP_JWKS_URL are required")
-    verifier = AuthKitTokenVerifier(
-        issuer=settings.mcp_issuer_url, resource=settings.mcp_resource_url,
-        key_resolver=jwks_key_resolver(settings.mcp_jwks_url))
+    if settings.auth_provider == "local":
+        # No local OAuth authorization server exists: only static organization keys can authenticate (ADR-0024).
+        if not settings.mcp_resource_url:
+            raise RuntimeError("MCP_RESOURCE_URL is required")
+        if not settings.mcp_static_key_enabled:
+            raise RuntimeError("AUTH_PROVIDER=local requires MCP_STATIC_KEY_ENABLED=true: the MCP server accepts "
+                               "only organization API keys (there is no local OAuth authorization server)")
+        verifier = None
+    else:
+        if not (settings.mcp_resource_url and settings.mcp_issuer_url and settings.mcp_jwks_url):
+            raise RuntimeError("MCP_RESOURCE_URL, MCP_ISSUER_URL and MCP_JWKS_URL are required")
+        verifier = AuthKitTokenVerifier(
+            issuer=settings.mcp_issuer_url, resource=settings.mcp_resource_url,
+            key_resolver=jwks_key_resolver(settings.mcp_jwks_url))
     factory = build_session_factory(build_engine(settings))
     return build_mcp_app(settings, factory, RedisRateLimiter(redis.Redis.from_url(settings.redis_url)), verifier)
 

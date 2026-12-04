@@ -479,7 +479,8 @@ class LocalAuthGateway:
             self._send_reset(session, user)
 
     def create_account(self, *, email: str, password: str, verified: bool) -> UUID:
-        """Server-side account creation (bootstrap/admin); the caller owns policy about ``verified``."""
+        """Server-side account creation for tests/fixtures; no production caller (the install-time admin signs up
+        through ``register_account``). The caller owns policy about ``verified``."""
         check_password_policy(password)
         email = canonical_email(email)
         with self._transaction() as session:

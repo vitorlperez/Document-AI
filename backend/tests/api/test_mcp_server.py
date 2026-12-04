@@ -281,3 +281,35 @@ def test_local_provider_refuses_external_oauth_tokens_but_serves_static_keys(fac
         assert [t["name"] for t in rpc(local, key, "tools/list")["result"]["tools"]] == ["search", "fetch", "list_sources"]
     with _make_client(factory, private_key, auth_provider="workos") as hosted:  # control: same setup, hosted provider
         assert rpc_raw(hosted, _token(private_key, str(a.user_id)), "tools/list").status_code == 401  # no workos identity
+
+
+DB = "postgresql+psycopg://test_user:not-a-secret@localhost:5432/test_db"
+
+
+def _entrypoint_settings(monkeypatch, **overrides):
+    from app.mcp_server import asgi
+
+    values = {"database_url": DB, "mcp_resource_url": RESOURCE, "deployment_mode": "self_host", "billing_provider": "none",
+              "auth_provider": "local", "bootstrap_admin_email": "admin@example.test", "email_provider": "log"} | overrides
+    monkeypatch.setattr(asgi, "get_settings", lambda: Settings(_env_file=None, **values))
+    return asgi
+
+
+def test_self_host_entrypoint_boots_with_static_keys_and_advertises_no_authorization_server(monkeypatch):
+    asgi = _entrypoint_settings(monkeypatch, mcp_static_key_enabled=True)  # no MCP_ISSUER_URL / MCP_JWKS_URL
+    with TestClient(asgi._build_from_settings(), base_url=BASE) as client:
+        body = client.get("/.well-known/oauth-protected-resource/mcp").json()
+        assert body["resource"] == RESOURCE and "authorization_servers" not in body
+        assert rpc_raw(client, None, "tools/list").status_code == 401  # no DB needed to challenge
+
+
+def test_self_host_entrypoint_fails_clearly_without_static_keys(monkeypatch):
+    asgi = _entrypoint_settings(monkeypatch, mcp_static_key_enabled=False)
+    with pytest.raises(RuntimeError, match="AUTH_PROVIDER=local requires MCP_STATIC_KEY_ENABLED=true"):
+        asgi._build_from_settings()
+
+
+def test_hosted_entrypoint_still_requires_issuer_and_jwks(monkeypatch):
+    asgi = _entrypoint_settings(monkeypatch, deployment_mode="cloud", auth_provider="workos", mcp_static_key_enabled=True)
+    with pytest.raises(RuntimeError, match="MCP_ISSUER_URL and MCP_JWKS_URL are required"):
+        asgi._build_from_settings()
