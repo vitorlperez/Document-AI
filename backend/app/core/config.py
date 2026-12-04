@@ -145,11 +145,18 @@ class Settings(BaseSettings):
     smtp_username: str | None = None
     smtp_password: SecretStr | None = None
     smtp_use_tls: bool = True
+    # Self-host install window: only this e-mail may sign up without an invitation and become the first admin.
+    bootstrap_admin_email: str | None = None
 
     @model_validator(mode="after")
     def validate_edition(self):
         if self.deployment_mode == "self_host" and self.billing_provider.strip().lower() not in {"", "none"}:
             raise ValueError("DEPLOYMENT_MODE=self_host requires BILLING_PROVIDER=none")
+        if self.deployment_mode == "self_host" and self.auth_provider != "local":
+            # The hosted/OIDC callback has no invitation gate or bootstrap; ee/ will register OIDC with its own.
+            raise ValueError("DEPLOYMENT_MODE=self_host requires AUTH_PROVIDER=local")
+        if self.deployment_mode == "self_host" and "@" not in (self.bootstrap_admin_email or ""):
+            raise ValueError("DEPLOYMENT_MODE=self_host requires BOOTSTRAP_ADMIN_EMAIL (the first administrator's e-mail)")
         if self.email_provider == "smtp" and not (self.smtp_host or "").strip():
             raise ValueError("EMAIL_PROVIDER=smtp requires SMTP_HOST")
         if self.email_provider == "smtp" and not (self.invitation_from_email or "").strip():

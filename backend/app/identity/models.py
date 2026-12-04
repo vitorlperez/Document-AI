@@ -114,3 +114,14 @@ class LocalDevice(Base):
 
 
 Index("uq_local_auth_tokens_user_purpose", LocalAuthToken.user_id, LocalAuthToken.purpose, unique=True)
+
+
+class InstanceSetting(Base):
+    """Singleton row (id=1) of instance-wide facts. ``bootstrap_completed_at`` is written once, never cleared:
+    after it the self-host sign-up door stays closed whatever happens to the admin rows (ADR-0024)."""
+
+    __tablename__ = "instance_settings"
+    __table_args__ = (CheckConstraint("id = 1", name="ck_instance_settings_singleton"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False, default=1)
+    bootstrap_completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

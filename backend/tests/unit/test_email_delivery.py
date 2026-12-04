@@ -80,7 +80,7 @@ def test_smtp_unconfigured_returns_false():
 
 
 def test_log_delivery_logs_code_not_smtp_password(caplog):
-    settings = make_settings(email_provider="log", deployment_mode="self_host", billing_provider="none",
+    settings = make_settings(email_provider="log", deployment_mode="self_host", billing_provider="none", auth_provider="local", bootstrap_admin_email="a@example.com",
                         smtp_password=SecretStr("s3cret-pw"))
     with caplog.at_level(logging.DEBUG):
         assert send(build_email_delivery(settings)) is True
@@ -107,7 +107,7 @@ def test_log_provider_refused_in_cloud_production():
 
 def test_log_provider_allowed_in_cloud_development_and_self_host_production():
     make_settings(email_provider="log", deployment_mode="cloud", environment="development")
-    make_settings(email_provider="log", deployment_mode="self_host", billing_provider="none", environment="production", auth_proxy_secret="x" * 32, auth_trusted_proxy_cidrs="10.0.0.0/8")
+    make_settings(email_provider="log", deployment_mode="self_host", billing_provider="none", auth_provider="local", bootstrap_admin_email="a@example.com", environment="production", auth_proxy_secret="x" * 32, auth_trusted_proxy_cidrs="10.0.0.0/8")
 
 
 def _invite(delivery):

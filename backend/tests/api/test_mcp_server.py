@@ -37,10 +37,10 @@ def factory():
     return sessionmaker(bind=engine, expire_on_commit=False)
 
 
-def _make_client(factory, private_key, *, limit=60, static_keys=False, allowed_hosts="mcp.example.test", resource=RESOURCE):
+def _make_client(factory, private_key, *, limit=60, static_keys=False, allowed_hosts="mcp.example.test", resource=RESOURCE, auth_provider="workos"):
     settings = Settings(_env_file=None, database_url="postgresql+psycopg://test_user:not-a-secret@localhost:5432/test_db", mcp_resource_url=resource, mcp_issuer_url=ISSUER,
                         mcp_allowed_hosts=allowed_hosts, mcp_rate_limit_per_minute=limit,
-                        mcp_static_key_enabled=static_keys)
+                        mcp_static_key_enabled=static_keys, auth_provider=auth_provider)
     verifier = AuthKitTokenVerifier(issuer=ISSUER, resource=RESOURCE, key_resolver=lambda _t: private_key.public_key())
     app = build_mcp_app(settings, factory, InMemoryRateLimiter(), verifier)
     return TestClient(app, base_url=BASE)
@@ -266,3 +266,18 @@ def test_tool_failures_hide_internal_exceptions_and_are_audited(client, world, f
     with factory() as session:
         event = session.query(ApiAuditEvent).filter_by(channel="mcp", action=tool_name).one()
         assert event.status == "error" and event.http_status == 500
+
+
+def test_local_provider_refuses_external_oauth_tokens_but_serves_static_keys(factory, private_key):
+    """No local authorization server exists: a valid external JWT whose `sub` equals a local user id must not resolve."""
+    a = seed_tenant(factory, "A", "x")
+    with factory.begin() as session:
+        session.add(AuthIdentity(user_id=a.user_id, provider="local", provider_subject=str(a.user_id), verified_email="a@example.test"))
+        session.add(McpConnection(organization_id=a.organization_id, user_id=a.user_id))
+    with _make_client(factory, private_key, auth_provider="local", static_keys=True) as local:
+        forged = _token(private_key, str(a.user_id))
+        assert rpc_raw(local, forged, "tools/list").status_code == 401
+        key = mint_key(factory, a)  # static organization keys keep working on a local instance
+        assert [t["name"] for t in rpc(local, key, "tools/list")["result"]["tools"]] == ["search", "fetch", "list_sources"]
+    with _make_client(factory, private_key, auth_provider="workos") as hosted:  # control: same setup, hosted provider
+        assert rpc_raw(hosted, _token(private_key, str(a.user_id)), "tools/list").status_code == 401  # no workos identity

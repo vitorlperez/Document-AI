@@ -39,12 +39,12 @@ def test_production_settings_without_workos_keys_builds():
 
 
 def test_self_host_accepts_empty_billing_provider():
-    assert make(deployment_mode="self_host", billing_provider="").deployment_mode == "self_host"
+    assert make(deployment_mode="self_host", billing_provider="", auth_provider="local", bootstrap_admin_email="a@example.com").deployment_mode == "self_host"
 
 
 def test_self_host_local_without_billing_is_ok():
     s = make(deployment_mode="self_host", auth_provider="local", billing_provider="none",
-             environment="production", **PROXY)
+             bootstrap_admin_email="a@example.com", environment="production", **PROXY)
     assert s.auth_provider == "local"
 
 
@@ -53,3 +53,19 @@ def test_smtp_requires_host():
         make(email_provider="smtp")
     assert make(email_provider="smtp", smtp_host="mail.example.com",
                 invitation_from_email="no-reply@example.com").smtp_port == 587
+
+
+def test_self_host_requires_local_auth_provider():
+    with pytest.raises(ValidationError, match="self_host requires AUTH_PROVIDER=local"):
+        make(deployment_mode="self_host", billing_provider="none", auth_provider="workos", bootstrap_admin_email="a@example.com")
+
+
+@pytest.mark.parametrize("value", [None, "", "not-an-email"])
+def test_self_host_requires_bootstrap_admin_email(value):
+    with pytest.raises(ValidationError, match="BOOTSTRAP_ADMIN_EMAIL"):
+        make(deployment_mode="self_host", billing_provider="none", auth_provider="local", bootstrap_admin_email=value)
+
+
+def test_cloud_needs_neither_local_auth_nor_bootstrap_email():
+    s = make(deployment_mode="cloud")
+    assert s.auth_provider == "workos" and s.bootstrap_admin_email is None

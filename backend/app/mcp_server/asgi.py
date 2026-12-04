@@ -64,6 +64,10 @@ class McpAuthMiddleware:
                     raise InvalidToken
                 session.commit()  # last-used bookkeeping
                 return principal
+        if self.auth_provider == "local":
+            # No local OAuth authorization server exists yet: an external issuer's `sub` must never be matched to a
+            # local user id. Local instances use static organization keys only (ADR-0024).
+            raise InvalidToken
         verified = self.verifier.verify(token)
         with self.factory() as session:  # every request: revocation/deactivation apply immediately
             return McpPrincipalResolver(session, self.auth_provider).resolve(verified.subject)
