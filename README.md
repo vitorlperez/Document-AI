@@ -97,13 +97,12 @@ Never commit `.env` files or credentials. The repository includes `.env.example`
 
 ### Backend
 
-Requirements: Python 3.12 and a running PostgreSQL/Redis instance.
+Requirements: [uv](https://docs.astral.sh/uv/) (CI and Docker use 0.12.19), Python 3.12 and a running PostgreSQL/Redis instance.
 
 ```bash
 cd backend
-python3.12 -m venv .venv
+uv sync --extra dev --python 3.12   # creates .venv from uv.lock
 source .venv/bin/activate
-pip install -e ".[dev]"
 alembic upgrade head
 uvicorn app.main:app --reload --port 8000
 ```
@@ -123,6 +122,19 @@ cd backend
 pytest
 ruff check .
 ```
+
+#### Updating backend dependencies
+
+Dependencies are locked in `backend/uv.lock`; CI and the Docker image install from it with `--frozen`.
+After changing `backend/pyproject.toml`, or to pick up newer versions:
+
+```bash
+cd backend
+uv lock --python 3.12                        # re-resolve after editing pyproject.toml
+uv lock --upgrade-package <pkg> --python 3.12  # bump a single package
+```
+
+Commit the updated `uv.lock`. CI runs `uv lock --check` and fails when `pyproject.toml` and the lock diverge.
 
 ### Frontend
 
