@@ -428,9 +428,11 @@ def paid_api(auth_api):
 
 
 def event(org: str, kind: str = EVENT_SUBSCRIPTION_UPSERTED, event_id: str = "evt_1", at: datetime | None = None, **fields) -> BillingEvent:
-    values = dict(id=event_id, type=kind, occurred_at=at or NOW(), organization_id=UUID(org), external_customer_id="cus_1",
-                  external_subscription_id="sub_1", plan_key="business_team", interval="month", seats=7, status="active",
-                  current_period_end=NOW() + timedelta(days=30))
+    values = {
+        "id": event_id, "type": kind, "occurred_at": at or NOW(), "organization_id": UUID(org),
+        "external_customer_id": "cus_1", "external_subscription_id": "sub_1", "plan_key": "business_team",
+        "interval": "month", "seats": 7, "status": "active", "current_period_end": NOW() + timedelta(days=30),
+    }
     return BillingEvent(**(values | fields))
 
 

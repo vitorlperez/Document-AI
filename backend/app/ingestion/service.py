@@ -12,10 +12,10 @@ from sqlalchemy.orm import Session
 
 from app.audit_usage.models import AuditLog, SavedQuery
 from app.audit_usage.service import UsageLimitExceeded, UsageService, effective_active_documents
-from app.entitlements.resolver import entitlements_for
 from app.core.access_errors import SyncAccessDenied
 from app.core.scoping import OrganizationScope
 from app.core.sqlids import ids_clause
+from app.entitlements.resolver import entitlements_for
 from app.ingestion.blocks import ExtractedBlock
 from app.ingestion.extraction import (
     ELIGIBLE_MIME_TYPES,  # noqa: F401 -- compatibility re-export

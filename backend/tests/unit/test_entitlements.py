@@ -47,8 +47,10 @@ def make_user(session: Session) -> User:
 
 
 def sub(org: Organization, **fields) -> Subscription:
-    values = dict(organization_id=org.id, provider="fake", external_subscription_id="sub_1", plan_key="business_team",
-                  status="active", seats=8)
+    values = {
+        "organization_id": org.id, "provider": "fake", "external_subscription_id": "sub_1",
+        "plan_key": "business_team", "status": "active", "seats": 8,
+    }
     return Subscription(**(values | fields))
 
 
