@@ -2142,19 +2142,6 @@ def _summary_passage_score(chunk: DocumentChunk, query_terms: set[str]) -> float
     return relevance + substance + min(structure, 4) - brevity_penalty
 
 
-def _complete_passage(text_value: str, limit: int = 1800) -> str:
-    text_value = text_value.strip()
-    if len(text_value) <= limit:
-        return text_value
-    # End at a sentence or line boundary; never show a fragment as a complete fact.
-    boundary = max(text_value.rfind(mark, 0, limit) for mark in (". ", "! ", "? ", "\n"))
-    return (
-        text_value[: boundary + 1].strip()
-        if boundary > limit // 2
-        else text_value[:limit].rsplit(" ", 1)[0] + "…"
-    )
-
-
 def _valid_summary_claims(claims: list[dict], evidence: list[Evidence]) -> list[dict]:
     valid: list[dict] = []
     for claim in claims[:40]:
@@ -2226,37 +2213,6 @@ def _evaluate_summary_claims(
                 fallback.append((literal, [index]))
                 represented.add(item.document_id)
     return accepted, fallback
-
-
-def _extractive_evidence_indexes(evidence: list[Evidence]) -> list[int]:
-    return [index for index, item in enumerate(evidence, start=1) if item.excerpt.strip()]
-
-
-def _render_document_relevant_excerpts(
-    evidence: list[Evidence], indexes: list[int], cited_evidence: list[Evidence]
-) -> str:
-    """Render authorized chunks verbatim, grouped by stable document ID."""
-    ordinals: dict[UUID, int] = {}
-    for item in cited_evidence:
-        ordinals.setdefault(item.document_id, len(ordinals) + 1)
-    grouped: dict[UUID, tuple[str, list[tuple[int, str]]]] = {}
-    for index in indexes:
-        item = evidence[index - 1]
-        excerpt = item.excerpt.strip()
-        document_name, excerpts = grouped.setdefault(item.document_id, (item.document_name, []))
-        excerpts.append((index, excerpt))
-        grouped[item.document_id] = (document_name, excerpts)
-
-    sections: list[str] = []
-    for document_id, (document_name, excerpts) in grouped.items():
-        quoted_excerpts: list[str] = []
-        for _index, excerpt in excerpts:
-            quoted = "\n> ".join(excerpt.splitlines())
-            quoted_excerpts.append(f"> {quoted}")
-        sections.append(
-            f"- {document_name} (fonte {ordinals[document_id]}):\n\n" + "\n\n".join(quoted_excerpts)
-        )
-    return "\n\n".join(sections)
 
 
 def _document_inventory_fallback(evidence: list[Evidence]) -> GeneratedAnswer:

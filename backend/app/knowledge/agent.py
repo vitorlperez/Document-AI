@@ -44,6 +44,7 @@ from app.knowledge.questions import (
     SemanticProvider,
     _number_answer_sources,
     _validate_citations,
+    request_deadline,
 )
 from app.knowledge.space_seals import seal_result, spaces_by_document, spaces_payload
 from app.knowledge.untrusted import sanitize_label, strip_invisible
@@ -535,9 +536,9 @@ class AgentService:
                 conversation, listed_files=cited, listing_excluded=_latest_answer_index(history) in excluded,
             )
         decision = self.classify(request, conversation, deadline=deadline)
-        with _request_deadline(deadline):
+        with request_deadline(deadline):
             run = self.execute(decision, request, conversation, deadline=deadline)
-        with _request_deadline(deadline):
+        with request_deadline(deadline):
             assessed = self.assess(run, self.cite(run), question=question)
         return run.finish(assessed)
 
@@ -686,7 +687,7 @@ class AgentService:
                 break
             started_at = time.monotonic()
             try:
-                with _observed_phase("intent_classifier", intent_deadline), _request_deadline(intent_deadline):
+                with _observed_phase("intent_classifier", intent_deadline), request_deadline(intent_deadline):
                     raw = adapter.classify_intent(
                         question=request.question, history=conversation.recent_messages, context=context,
                         model=self.models.planner_model,
@@ -921,7 +922,7 @@ class AgentService:
                 break
             batch = files[start:start + 10]
             try:
-                with _observed_phase("file_topics", call_deadline), _request_deadline(call_deadline):
+                with _observed_phase("file_topics", call_deadline), request_deadline(call_deadline):
                     generated = adapter.analyze_file_topics(
                         question=question,
                         files=[{"name": item["name"], "chunks": list(chunks[item["id"]])} for item in batch],
@@ -1260,7 +1261,7 @@ class AgentService:
             return summaries
         call_deadline = min(deadline, time.monotonic() + self.file_summaries.timeout_seconds)
         try:
-            with _observed_phase("file_summaries", call_deadline), _request_deadline(call_deadline):
+            with _observed_phase("file_summaries", call_deadline), request_deadline(call_deadline):
                 generated = adapter.summarize_file_briefs(
                     question=question,
                     files=[{"name": name, "chunks": texts} for _item_id, name, texts in batch],
@@ -1827,12 +1828,6 @@ def _catalog_item_row(item: dict[str, object], summary: str | None = None) -> st
     if "excerpt" in item:
         return f"- {name}: {_NO_INDEXED_TEXT}"
     return f"- {name} ({'Arquivo' if item.get('kind') == 'file' else 'Pasta'})"
-
-
-def _request_deadline(deadline: float):
-    from app.knowledge.questions import request_deadline
-
-    return request_deadline(deadline)
 
 
 def agent_service_from_settings(session: Session, provider: SemanticProvider, settings) -> AgentService:
