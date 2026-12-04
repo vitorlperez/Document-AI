@@ -210,7 +210,7 @@ def _app_with(monkeypatch, **overrides):
     return TestClient(main.create_app(settings))
 
 
-PRODUCTION = {"environment": "production", "auth_proxy_secret": "x" * 40, "auth_trusted_proxy_cidrs": "10.0.0.0/8"}
+PRODUCTION = {"environment": "production", "workos_api_key": "sk_test_unit_only_value", "workos_client_id": "client_unit_only_value", "auth_proxy_secret": "x" * 40, "auth_trusted_proxy_cidrs": "10.0.0.0/8"}
 
 
 def test_full_api_docs_are_closed_in_production_but_public_v1_stays_open(monkeypatch):

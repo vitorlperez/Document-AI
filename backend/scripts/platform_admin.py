@@ -20,6 +20,7 @@ from sqlalchemy import select
 from app.core.config import get_settings
 from app.core.database import build_engine, build_session_factory
 from app.entitlements.comps import CompService, serialize_comp
+from app.identity.bootstrap import grant_admin
 from app.identity.models import User
 from app.organizations.models import PlatformStaff
 
@@ -36,6 +37,8 @@ def grant_staff(session, *, email: str, role: str = "admin") -> PlatformStaff:
     if role not in {"admin", "support"}:
         raise SystemExit("role must be admin or support")
     user = _user(session, email)
+    if role == "admin":  # an operator-made admin also closes the self-host install window (and takes the same lock)
+        return grant_admin(session, user)
     staff = session.scalar(select(PlatformStaff).where(PlatformStaff.user_id == user.id))
     if staff is None:
         staff = PlatformStaff(user_id=user.id)

@@ -134,6 +134,51 @@ class Settings(BaseSettings):
                 raise ValueError(f"Production requires valid {' and '.join(missing)} before startup")
         return self
 
+    # Open-core editions (ADR-0024). Defaults keep the current cloud behaviour: WorkOS auth, Resend e-mail.
+    # The sender address of every e-mail adapter is invitation_from_email (no separate smtp_from).
+    # WorkOS keys are required only where the API builds its gateway (create_app), not on every Settings load.
+    deployment_mode: Literal["cloud", "self_host"] = "cloud"
+    auth_provider: Literal["workos", "local"] = "workos"
+    email_provider: Literal["resend", "smtp", "log"] = "resend"
+    smtp_host: str | None = None
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_use_tls: bool = True
+    # Self-host install window: only this e-mail may sign up without an invitation and become the first admin.
+    bootstrap_admin_email: str | None = None
+    # Peppers the local e-mail tokens and device cookies (HKDF, ADR-0024). Not validated here: only the API needs it, and
+    # build_auth_gateway (create_app) requires >= 32 bytes when AUTH_PROVIDER=local, in any DEPLOYMENT_MODE. Worker, Beat
+    # and MCP load Settings (self-host included) without it, like the WorkOS keys.
+    secret_key: SecretStr | None = None
+
+    @model_validator(mode="after")
+    def validate_edition(self):
+        if self.deployment_mode == "self_host" and self.billing_provider.strip().lower() not in {"", "none"}:
+            raise ValueError("DEPLOYMENT_MODE=self_host requires BILLING_PROVIDER=none")
+        if self.deployment_mode == "self_host" and self.auth_provider != "local":
+            # The hosted/OIDC callback has no invitation gate or bootstrap; ee/ will register OIDC with its own.
+            raise ValueError("DEPLOYMENT_MODE=self_host requires AUTH_PROVIDER=local")
+        if self.deployment_mode == "self_host" and "@" not in (self.bootstrap_admin_email or ""):
+            raise ValueError("DEPLOYMENT_MODE=self_host requires BOOTSTRAP_ADMIN_EMAIL (the first administrator's e-mail)")
+        if self.email_provider == "smtp" and not (self.smtp_host or "").strip():
+            raise ValueError("EMAIL_PROVIDER=smtp requires SMTP_HOST")
+        if self.email_provider == "smtp" and not (self.invitation_from_email or "").strip():
+            # The sender of every e-mail adapter is INVITATION_FROM_EMAIL; without it each send is skipped.
+            raise ValueError("EMAIL_PROVIDER=smtp requires INVITATION_FROM_EMAIL (the sender address)")
+        if self.email_provider == "smtp" and (self.smtp_username or "").strip() and not self.smtp_use_tls \
+                and self.smtp_port != 465:
+            raise ValueError("SMTP_USERNAME without SMTP_USE_TLS would send the SMTP password in clear text")
+        if self.auth_provider == "local" and self.email_provider == "resend" and not (
+                self.resend_api_key and (self.invitation_from_email or "").strip()):
+            logging.getLogger("document_intelligence.config").warning(
+                "AUTH_PROVIDER=local with EMAIL_PROVIDER=resend but RESEND_API_KEY/INVITATION_FROM_EMAIL unset: "
+                "verification and reset e-mails will not be sent")
+        if self.email_provider == "log" and self.environment.strip().lower() == "production":
+            raise ValueError("EMAIL_PROVIDER=log is refused in production (any DEPLOYMENT_MODE): use smtp or resend; "
+                             "log is for development and tests")
+        return self
+
     workos_api_key: SecretStr | None = None
     workos_client_id: str | None = None
     workos_redirect_uri: str | None = None

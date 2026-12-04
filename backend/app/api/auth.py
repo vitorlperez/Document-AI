@@ -3,6 +3,7 @@
 import logging
 import secrets
 from collections.abc import Generator
+from datetime import UTC, datetime
 from typing import Literal
 from urllib.parse import urlencode, urlsplit
 from uuid import UUID
@@ -28,6 +29,7 @@ from app.identity.auth import (
     canonical_email,
     hash_secret,
 )
+from app.identity.bootstrap import bootstrap_first_admin, is_bootstrap_email
 from app.identity.client_ip import auth_client_ip
 from app.identity.models import AuthIdentity, User
 from app.identity.verification_context import (
@@ -36,8 +38,13 @@ from app.identity.verification_context import (
     read_verification_context,
 )
 from app.organizations.delivery import InvitationDeliveryPort
-from app.organizations.models import MembershipRole
-from app.organizations.service import InvitationInvalid, InvitationNotAllowed, OrganizationService
+from app.organizations.models import Membership, MembershipInvitation, MembershipRole
+from app.organizations.service import (
+    InvitationInvalid,
+    InvitationNotAllowed,
+    OrganizationService,
+    SelfHostGateClosed,
+)
 from app.organizations.staff_access import PlatformStaffAccessService
 
 
@@ -118,6 +125,8 @@ def current_user(request: Request, session: Session = Depends(database_session))
 
 
 PENDING_VERIFICATION_COOKIE = "document_intelligence_pending_verification"
+DEVICE_COOKIE = "document_intelligence_device"
+DEVICE_COOKIE_MAX_AGE = 180 * 24 * 3600
 
 
 class PasswordInput(BaseModel):
@@ -169,6 +178,30 @@ def _password(value: SecretStr, *, new: bool = False) -> str:
     return password
 
 
+# Self-host (ADR-0024): see app.identity.bootstrap. One irreversible marker closes the install window.
+def _is_self_host(request: Request) -> bool:
+    return request.app.state.settings.deployment_mode == "self_host"
+
+
+def _has_pending_invitation(session: Session, email: str) -> bool:
+    return session.scalar(select(MembershipInvitation.id).where(
+        MembershipInvitation.email == canonical_email(email),
+        MembershipInvitation.accepted_at.is_(None), MembershipInvitation.revoked_at.is_(None),
+        MembershipInvitation.expires_at > datetime.now(UTC),
+    ).limit(1)) is not None
+
+
+def _may_enter_instance(session: Session, settings, user: User) -> bool:
+    """Self-host: an account without any Membership keeps needing a reason to exist (pending invitation, being the
+    install-time admin, or staff); revalidated at every sign-in so a revoked/expired invitation or a pre-bootstrap
+    registration cannot turn into a free account."""
+    if session.scalar(select(Membership.id).where(Membership.user_id == user.id, Membership.is_active.is_(True)).limit(1)) is not None:
+        return True
+    if PlatformStaffAccessService(session).is_platform_staff(user_id=user.id):
+        return True
+    return _has_pending_invitation(session, user.email) or is_bootstrap_email(session, user.email, settings.bootstrap_admin_email)
+
+
 def _custom_auth_result(request: Request, session: Session, result, return_to: str | None) -> Response:
     settings = request.app.state.settings
     if isinstance(result, PendingEmailVerification):
@@ -189,11 +222,17 @@ def _custom_auth_result(request: Request, session: Session, result, return_to: s
         raise HTTPException(401, "authentication failed")
     service = IdentityService(session)
     user = service.establish_identity(result)
+    if settings.deployment_mode == "self_host":
+        bootstrap_first_admin(session, user, settings.bootstrap_admin_email)
+        if not _may_enter_instance(session, settings, user):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Esta conta não tem acesso a esta instância.")
     _, raw_session = service.create_session(user_id=user.id, ttl_hours=settings.auth_session_ttl_hours, provider_session_id=result.provider_session_id)
     safe_return = _safe_invitation_return_to(return_to)
     destination = f"{settings.public_app_url.rstrip('/')}{safe_return}" if safe_return else f"{settings.public_app_url.rstrip('/')}/login"
     response = JSONResponse({"status": "authenticated", "redirect_url": destination})
     response.set_cookie(settings.auth_session_cookie_name, raw_session, httponly=True, secure=settings.environment != "development", samesite="lax", max_age=settings.auth_session_ttl_hours * 3600)
+    if getattr(result, "device_token", None):  # local provider: remember this browser for the failure-delay exemption
+        response.set_cookie(DEVICE_COOKIE, result.device_token, httponly=True, secure=settings.environment != "development", samesite="lax", max_age=DEVICE_COOKIE_MAX_AGE)
     for cookie in (PENDING_VERIFICATION_COOKIE, CONTEXT_COOKIE, settings.auth_login_state_cookie_name, "document_intelligence_return_to", "document_intelligence_force_reauthentication"):
         response.delete_cookie(cookie)
     return response
@@ -213,14 +252,20 @@ def _gateway_call(operation, **kwargs):
 @router.post("/auth/password")
 def password_login(payload: PasswordInput, request: Request, session: Session = Depends(database_session)) -> Response:
     _limit_auth(request, str(payload.email))
-    result = _gateway_call(request.app.state.auth_gateway.authenticate_password, email=str(payload.email), password=_password(payload.password), ip_address=auth_client_ip(request), user_agent=request.headers.get("user-agent"))
+    gateway = request.app.state.auth_gateway
+    extra = {"device_token": request.cookies.get(DEVICE_COOKIE)} if getattr(gateway, "supports_device_tokens", False) else {}
+    result = _gateway_call(gateway.authenticate_password, email=str(payload.email), password=_password(payload.password), ip_address=auth_client_ip(request), user_agent=request.headers.get("user-agent"), **extra)
     return _custom_auth_result(request, session, result, payload.return_to)
 
 
 @router.post("/auth/register")
-def password_register(payload: RegistrationInput, request: Request) -> Response:
+def password_register(payload: RegistrationInput, request: Request, session: Session = Depends(database_session)) -> Response:
     _limit_auth(request, str(payload.email))
-    _gateway_call(request.app.state.auth_gateway.register_account, email=str(payload.email), ip_address=auth_client_ip(request), user_agent=request.headers.get("user-agent"))
+    settings = request.app.state.settings
+    # Self-host: the answer is always the same 200; without an invitation (or being the install-time admin) nothing is sent.
+    if not _is_self_host(request) or _has_pending_invitation(session, str(payload.email)) or is_bootstrap_email(
+            session, str(payload.email), settings.bootstrap_admin_email):
+        _gateway_call(request.app.state.auth_gateway.register_account, email=str(payload.email), ip_address=auth_client_ip(request), user_agent=request.headers.get("user-agent"))
     response = JSONResponse({"status": "registration_pending"})
     safe_return = _safe_invitation_return_to(payload.return_to)
     if safe_return:
@@ -270,7 +315,7 @@ def confirm_password_reset(payload: ResetConfirmInput, request: Request, session
     if not token or len(token) > 4096:
         raise HTTPException(400, "Este link não é válido. Solicite um novo link.")
     subject = _gateway_call(request.app.state.auth_gateway.confirm_password_reset, token=token, password=_password(payload.password, new=True))
-    identity = session.scalar(select(AuthIdentity).where(AuthIdentity.provider == "workos", AuthIdentity.provider_subject == subject))
+    identity = session.scalar(select(AuthIdentity).where(AuthIdentity.provider == request.app.state.settings.auth_provider, AuthIdentity.provider_subject == subject))
     if identity:
         IdentityService(session).revoke_user_sessions(user_id=identity.user_id)
     # WorkOS confirms the reset and automatically revokes its active sessions.
@@ -427,6 +472,8 @@ def logout(request: Request, session: Session = Depends(database_session)) -> Re
             pass
     response = JSONResponse({"redirect_url": redirect_url})
     response.delete_cookie(settings.auth_session_cookie_name)
+    # Same attributes it was set with; harmless for providers that never issue one.
+    response.delete_cookie(DEVICE_COOKIE, httponly=True, secure=settings.environment != "development", samesite="lax")
     response.set_cookie(
         "document_intelligence_force_reauthentication",
         "1",
@@ -464,10 +511,13 @@ def create_organization(
     session: Session = Depends(database_session),
 ) -> dict[str, object]:
     settings = request.app.state.settings
-    organization, _, membership = OrganizationService(session).create_organization(
-        name=payload.name, owner_email=user.email, owner_user_id=user.id, account_type=payload.account_type,
-        settings=settings,
-    )
+    try:
+        organization, _, membership = OrganizationService(session).create_organization(
+            name=payload.name, owner_email=user.email, owner_user_id=user.id, account_type=payload.account_type,
+            settings=settings,
+        )
+    except SelfHostGateClosed as error:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Esta instância é só por convite.") from error
     return {"id": str(organization.id), "membership_id": str(membership.id), "role": membership.role.value} | (
         organization_plan_state(session, organization, settings))
 
@@ -566,17 +616,24 @@ def accept_invitation(
 def revoke_invitation(
     organization_id: UUID,
     invitation_id: UUID,
+    request: Request,
     user: User = Depends(current_user),
     session: Session = Depends(database_session),
 ) -> Response:
+    service = OrganizationService(session)
     try:
-        OrganizationService(session).revoke_invitation(
+        invited_email = service.revoke_invitation(
             scope=OrganizationScope(organization_id), actor_user_id=user.id, invitation_id=invitation_id
         )
     except InvitationNotAllowed as error:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="not allowed") from error
     except InvitationInvalid as error:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="invitation not found") from error
+    if request.app.state.settings.deployment_mode == "self_host":
+        # The invitation was the only reason these accounts could sign in: drop their sessions (ADR-0024 M1).
+        identity = IdentityService(session)
+        for orphan_id in service.accounts_without_membership(email=invited_email):
+            identity.revoke_user_sessions(user_id=orphan_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

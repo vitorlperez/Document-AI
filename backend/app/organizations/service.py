@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -13,7 +13,13 @@ from app.core.config import Settings, get_settings
 from app.core.scoping import OrganizationScope
 from app.entitlements import service as entitlement_guards
 from app.identity.models import User
-from app.organizations.models import Membership, MembershipInvitation, MembershipRole, Organization
+from app.organizations.models import (
+    Membership,
+    MembershipInvitation,
+    MembershipRole,
+    Organization,
+    PlatformStaff,
+)
 from app.spaces import enrollment
 from app.spaces.models import SPACE_ROLE_MANAGER, Space, SpaceMember
 
@@ -28,6 +34,36 @@ class InvitationNotAllowed(PermissionError):
 
 class InvitationInvalid(ValueError):
     pass
+
+
+class SelfHostGateClosed(PermissionError):
+    """Self-host (ADR-0024) is invitation-only: no Organization/Membership outside an accepted invitation or staff."""
+
+
+def require_self_host_gate(session: Session, user: User, settings: Settings, *, allow_pending_invitation: bool = True) -> None:
+    """Service-level gate shared by every path that creates an Organization/Membership outside ``accept_invitation``.
+    Cloud: no-op. Self-host: only an active platform admin, an account with an active membership, or an account
+    with a current pending invitation (not accepted, revoked or expired) for its canonical e-mail may pass. An
+    accepted invitation alone is not a standing grant: a removed member cannot create an organization.
+    ``allow_pending_invitation=False`` (founding a new organization) ignores the pending invitation: it grants
+    joining that organization, not creating another one."""
+    if settings.deployment_mode != "self_host":
+        return
+    is_admin = session.scalar(select(PlatformStaff.id).where(
+        PlatformStaff.user_id == user.id, PlatformStaff.is_active.is_(True), PlatformStaff.role == "admin").limit(1))
+    if is_admin is not None:
+        return
+    is_member = session.scalar(select(Membership.id).where(
+        Membership.user_id == user.id, Membership.is_active.is_(True)).limit(1))
+    if is_member is not None:
+        return
+    if not allow_pending_invitation:
+        raise SelfHostGateClosed("self-host instance is invitation-only")
+    pending = session.scalar(select(MembershipInvitation.id).where(
+        MembershipInvitation.email == _canonical_email(user.email), MembershipInvitation.accepted_at.is_(None),
+        MembershipInvitation.revoked_at.is_(None), MembershipInvitation.expires_at > datetime.now(UTC)).limit(1))
+    if pending is None:
+        raise SelfHostGateClosed("self-host instance is invitation-only")
 
 
 def _canonical_email(email: str) -> str:
@@ -55,6 +91,7 @@ class OrganizationService:
             user = User(email=owner_email)
             self.session.add(user)
             self.session.flush()
+        require_self_host_gate(self.session, user, settings or get_settings(), allow_pending_invitation=False)
 
         if account_type is not None:
             entitlement_guards.require_org_creation_quota(self.session, user.id, account_type)
@@ -90,8 +127,15 @@ class OrganizationService:
         return organization, user, membership
 
     def add_membership(
-        self, *, scope: OrganizationScope, user_id: UUID, role: MembershipRole, actor_user_id: UUID | None = None
+        self, *, scope: OrganizationScope, user_id: UUID, role: MembershipRole, actor_user_id: UUID | None = None,
+        settings: Settings | None = None,
     ) -> Membership:
+        gate_settings = settings or get_settings()
+        if gate_settings.deployment_mode == "self_host":
+            target = self.session.get(User, user_id)
+            if target is None:
+                raise SelfHostGateClosed("self-host instance is invitation-only")
+            require_self_host_gate(self.session, target, gate_settings)
         entitlement_guards.require_seat_available(self.session, scope.organization_id)
         membership = Membership(organization_id=scope.organization_id, user_id=user_id, role=role, is_active=True)
         self.session.add(membership)
@@ -277,7 +321,7 @@ class OrganizationService:
 
     def revoke_invitation(
         self, *, scope: OrganizationScope, actor_user_id: UUID, invitation_id: UUID
-    ) -> None:
+    ) -> str:
         self._require_owner(scope=scope, actor_user_id=actor_user_id)
         invitation = self.session.scalar(
             select(MembershipInvitation).where(
@@ -296,6 +340,19 @@ class OrganizationService:
             invitation=invitation,
             action="invitation.revoked",
         )
+        return invitation.email
+
+    def accounts_without_membership(self, *, email: str) -> list[UUID]:
+        """Users with this canonical e-mail and no active Membership (their only reason to exist was an invitation)."""
+        has_membership = select(Membership.id).where(Membership.user_id == User.id, Membership.is_active.is_(True)).exists()
+        is_staff = select(PlatformStaff.id).where(PlatformStaff.user_id == User.id, PlatformStaff.is_active.is_(True)).exists()
+        other_invite = self.session.scalar(select(MembershipInvitation.id).where(
+            MembershipInvitation.email == _canonical_email(email), MembershipInvitation.accepted_at.is_(None),
+            MembershipInvitation.revoked_at.is_(None), MembershipInvitation.expires_at > datetime.now(UTC)).limit(1))
+        if other_invite is not None:  # another live invitation keeps the account's reason to exist
+            return []
+        return list(self.session.scalars(select(User.id).where(
+            func.lower(func.trim(User.email)) == _canonical_email(email), ~has_membership, ~is_staff)))
 
     def deactivate_membership(
         self, *, scope: OrganizationScope, actor_user_id: UUID, membership_id: UUID

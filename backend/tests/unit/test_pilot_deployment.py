@@ -13,6 +13,8 @@ def _options_request(monkeypatch: pytest.MonkeyPatch, origin: str):
         Settings(
             database_url="postgresql+psycopg://test:test@localhost/test",
             environment="production",
+            workos_api_key="sk_test_unit_only_value",
+            workos_client_id="client_unit_only_value",
             auth_proxy_secret="test-only-proxy-secret-at-least-32-chars",
             auth_trusted_proxy_cidrs="127.0.0.1/32",
             public_app_url="https://app.example.com",
