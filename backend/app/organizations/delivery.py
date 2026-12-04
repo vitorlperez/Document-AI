@@ -135,19 +135,48 @@ class SmtpEmailDelivery:
         return True
 
 
+def _mask_recipient(recipient: str) -> str:
+    local, _, domain = recipient.partition("@")
+    return f"{local[:1]}***@{domain}" if domain else "***"
+
+
 class LogEmailDelivery:
     """Writes the e-mail to the application log instead of sending it.
 
     The log is the operator's channel on a one-person self-hosted instance (verification and
-    reset codes). Settings refuses this provider in a cloud production deployment.
+    reset codes). In production (redact=True) it logs only the masked recipient and the subject:
+    never the body, a token, a link or a code. Settings refuses this provider in a cloud
+    production deployment; build_email_delivery warns loudly in any other production one.
     """
 
+    def __init__(self, *, redact: bool = False):
+        self.redact = redact
+
     def send_email(self, *, recipient: str, subject: str, html: str, text: str | None = None) -> bool:
-        logger.warning("e-mail (log delivery) to=%s subject=%s body=%s", recipient, subject, text if text is not None else html)
+        if self.redact:
+            logger.warning("e-mail (log delivery, body redacted) to=%s subject=%s", _mask_recipient(recipient), subject)
+        else:
+            logger.warning("e-mail (log delivery) to=%s subject=%s body=%s", recipient, subject, text if text is not None else html)
         return True
 
 
+def _is_production(settings) -> bool:
+    return str(getattr(settings, "environment", "")).strip().lower() == "production"
+
+
+def warn_insecure_email_config(settings) -> None:
+    """Boot-time warnings for e-mail settings that are legal but unsafe. Never raises."""
+    try:
+        if settings.email_provider == "log" and _is_production(settings):
+            logger.error(
+                "EMAIL_PROVIDER=log in production: no e-mail is delivered (users never receive "
+                "verification/reset/invitation messages). Use EMAIL_PROVIDER=smtp or resend.")
+    except Exception:  # a warning must never take a Worker/Beat/MCP process down
+        logger.debug("e-mail configuration check failed", exc_info=True)
+
+
 def build_email_delivery(settings) -> EmailDeliveryPort:
+    warn_insecure_email_config(settings)
     provider = settings.email_provider
     if provider == "smtp":
         return SmtpEmailDelivery(
@@ -159,7 +188,7 @@ def build_email_delivery(settings) -> EmailDeliveryPort:
             from_email=settings.invitation_from_email,
         )
     if provider == "log":
-        return LogEmailDelivery()
+        return LogEmailDelivery(redact=_is_production(settings))
     key = settings.resend_api_key.get_secret_value() if settings.resend_api_key else None
     return ResendEmailDelivery(api_key=key, from_email=settings.invitation_from_email)
 
