@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.audit_usage.models import AuditLog
 from app.core.scoping import OrganizationScope
+from app.entitlements.service import require_source_quota
 from app.ingestion.service import DiscoveryResult
 from app.integrations.credentials import OAuthCredentials
 from app.integrations.errors import SourceItemUnavailable, SourceRemoteUnauthorized
@@ -20,7 +21,6 @@ from app.integrations.google_drive import RemoteFolder
 from app.integrations.http import RemoteHttp
 from app.integrations.models import DataSource, OAuthConnectionState
 from app.integrations.oauth_base import OAuthConnectionServiceBase
-from app.entitlements.service import require_source_quota
 
 
 class NotionRemoteUnauthorized(SourceRemoteUnauthorized):

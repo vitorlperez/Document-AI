@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.scoping import OrganizationScope
+from app.entitlements.service import require_source_quota
 from app.ingestion.extraction import limits
 from app.integrations.credentials import OAuthCredentials
 from app.integrations.errors import SourceItemUnavailable, SourceRemoteUnauthorized
@@ -22,7 +23,6 @@ from app.integrations.http import RemoteHttp, RemoteThrottled, parse_retry_after
 from app.integrations.keyring import build_fernet, rotate_token
 from app.integrations.models import DataSource
 from app.integrations.oauth_base import OAuthConnectionServiceBase
-from app.entitlements.service import require_source_quota
 
 GOOGLE_DRIVE_READONLY_SCOPE = "https://www.googleapis.com/auth/drive.readonly"
 
