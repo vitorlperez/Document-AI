@@ -6,6 +6,14 @@ from pydantic import Field, PostgresDsn, SecretStr, field_validator, model_valid
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+def drive_sa_enabled_default(explicit: bool | None, deployment_mode: str) -> bool:
+    """Flag dos robôs Drive SA: o valor explícito vence; senão cloud liga e self_host desliga.
+
+    Função pura (sem Settings): o beat resolve a flag no import de app.ingestion.tasks e não pode exigir segredos.
+    """
+    return explicit if explicit is not None else deployment_mode == "cloud"
+
+
 class Settings(BaseSettings):
     """Runtime configuration with no permissive production defaults."""
 
@@ -275,7 +283,7 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def validate_sa_key(self):
         if self.google_drive_sa_enabled is None:
-            self.google_drive_sa_enabled = self.deployment_mode == "cloud"
+            self.google_drive_sa_enabled = drive_sa_enabled_default(None, self.deployment_mode)
         if self.google_drive_sa_enabled and not self.google_sa_key_encryption_key:
             raise ValueError("GOOGLE_SA_KEY_ENCRYPTION_KEY is required when robot Drive is enabled")
         if self.google_sa_key_encryption_key:

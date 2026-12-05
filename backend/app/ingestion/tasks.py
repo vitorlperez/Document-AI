@@ -14,7 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.audit_usage.service import UsageLimitExceeded
-from app.core.config import Settings, get_settings
+from app.core.config import Settings, drive_sa_enabled_default, get_settings
 from app.core.database import build_engine, build_session_factory
 from app.core.scoping import OrganizationScope
 from app.ingestion.extraction import eligible_mime_types
@@ -97,11 +97,19 @@ def beat_schedule(interval_minutes: int, sa_enabled: bool = False) -> dict[str, 
     return schedule
 
 
+def _env_flag(name: str) -> bool | None:
+    """Same truthiness as pydantic's bool; unset/empty means 'not explicit' (mode default applies)."""
+    raw = os.getenv(name, "").strip().lower()
+    if not raw:
+        return None
+    return raw in {"true", "1", "yes", "on", "t", "y"}
+
+
 # `celery -A app.ingestion.tasks beat` only imports this module, so the schedule
 # must exist here, not only in create_celery_app (which just the API calls).
 celery_app.conf.beat_schedule = beat_schedule(
     int(os.getenv("SYNC_SCHEDULER_INTERVAL_MINUTES", "15")),
-    os.getenv("GOOGLE_DRIVE_SA_ENABLED", "false").lower() in {"true", "1", "yes"}
+    drive_sa_enabled_default(_env_flag("GOOGLE_DRIVE_SA_ENABLED"), os.getenv("DEPLOYMENT_MODE", "cloud").strip().lower()),
 )
 
 

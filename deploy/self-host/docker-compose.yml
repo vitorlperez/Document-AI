@@ -150,6 +150,7 @@ services:
         condition: service_healthy
 
   # Proxy reverso com TLS automático (Caddy) à frente do frontend. Opcional: docker compose --profile proxy up -d
+  # SITE_ADDRESS é obrigatório (sem default: um default em HTTP puro mandaria o login em claro).
   # SITE_ADDRESS=arquivio.example.com emite certificado Let's Encrypt; com WEB_BIND=127.0.0.1 só ele fica exposto.
   proxy:
     image: caddy:2-alpine
@@ -159,7 +160,7 @@ services:
       - "${PROXY_HTTP_PORT:-80}:80"
       - "${PROXY_HTTPS_PORT:-443}:443"
     environment:
-      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+      SITE_ADDRESS: ${SITE_ADDRESS:?Defina SITE_ADDRESS (domínio; http://localhost para teste local) para usar o profile proxy}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data

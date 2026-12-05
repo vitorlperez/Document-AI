@@ -22,12 +22,13 @@ openssl rand -hex 32      # AUTH_PROXY_SECRET
 
 Edite o `.env`: cole os três segredos, defina `BOOTSTRAP_ADMIN_EMAIL`, `PUBLIC_APP_URL`, `SMTP_*` e
 `INVITATION_FROM_EMAIL`. O compose se recusa a subir (com a mensagem do que falta) se algum obrigatório estiver vazio.
-Verifique antes de subir: `docker compose config -q` (exit 0 = ok).
+Para testar sem domínio, use `SITE_ADDRESS=http://localhost` e `PUBLIC_APP_URL=http://localhost` com o profile `proxy`
+(seção 3). Verifique antes de subir: `docker compose config -q` (exit 0 = ok).
 
 ## 2. Subir
 
 ```bash
-docker compose up -d            # usa ghcr.io/vitorlperez/arquivio-*:${ARQUIVIO_VERSION}
+docker compose up -d            # (com domínio/TLS: acrescente --profile proxy, seção 3) usa ghcr.io/vitorlperez/arquivio-*:${ARQUIVIO_VERSION}
 # ou, sem imagem publicada / para buildar do código:
 docker compose build && docker compose up -d
 ```
@@ -47,9 +48,14 @@ tráfego passar por um proxy reverso que **sobrescreve** o `X-Real-IP` (o fronte
 Por padrão API e frontend publicam só em `127.0.0.1`. Duas opções:
 
 - **Proxy incluído (Caddy, TLS automático):** no `.env`, `SITE_ADDRESS=arquivio.example.com` e
-  `PUBLIC_APP_URL=https://arquivio.example.com`; depois `docker compose --profile proxy up -d`. Portas 80/443 abertas.
+  `PUBLIC_APP_URL=https://arquivio.example.com`; depois `docker compose --profile proxy up -d`. Portas 80/443 abertas. `SITE_ADDRESS` é obrigatório nesse profile
+  (sem default, para não servir o login em HTTP puro).
 - **Seu próprio proxy (nginx, Traefik...):** encaminhe para `127.0.0.1:${WEB_PORT}` e defina `X-Real-IP` com o IP do
   cliente, descartando o valor que vier da internet (`proxy_set_header X-Real-IP $remote_addr;`).
+
+- **Atrás de um CDN/balanceador (Cloudflare etc.):** o `{remote_host}` do Caddy passa a ser o IP do CDN e todos os usuários
+  dividem o mesmo limite de login. No `Caddyfile`, declare os IPs do CDN em `servers { trusted_proxies static <CIDRs> }`
+  (bloco global) e troque `X-Real-IP {remote_host}` por `X-Real-IP {client_ip}`.
 
 Sem esse proxy o login responde `503 Trusted ingress is unavailable`. Nunca publique o frontend direto na internet.
 
