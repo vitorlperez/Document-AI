@@ -1,17 +1,27 @@
 """Admin synchronization and member document-listing HTTP boundaries."""
 
+import json
+import logging
+import queue
+import threading
+from collections.abc import Iterator
+from contextvars import copy_context
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from starlette.datastructures import State
 
 from app.api.auth import current_user, database_session
 from app.audit_usage.service import UsageLimitExceeded
 from app.core.scoping import OrganizationScope
+from app.entitlements.errors import EntitlementError
 from app.identity.models import User
 from app.ingestion.models import ProcessingJob
 from app.ingestion.service import (
@@ -23,6 +33,7 @@ from app.ingestion.service import (
 from app.integrations.google_drive import GoogleAccessDenied
 from app.knowledge.agent import (
     ConversationService,
+    PhaseCallback,
     agent_service_from_settings,
 )
 from app.knowledge.models import ConversationMessage
@@ -42,7 +53,10 @@ from app.organizations.models import Membership
 from app.spaces.access import SpaceAccessResolver
 from app.spaces.service import SpaceNotFound
 
+logger = logging.getLogger("document_intelligence.questions")
 router = APIRouter(tags=["ingestion"])
+# Comment lines keep an idle stream open through proxies while the model is working.
+SSE_PING_SECONDS = 10.0
 DOCUMENTS_PAGE_SIZE_MAX = 500
 
 
@@ -294,21 +308,111 @@ def ask_organization_question(
     user: User = Depends(current_user),
     session: Session = Depends(database_session),
 ) -> dict[str, object]:
+    _require_organization_scope(payload)
+    return _answer_question(session, request.app.state, organization_id, user.id, payload)
+
+
+@router.post("/organizations/{organization_id}/questions/stream", response_class=StreamingResponse)
+def stream_organization_question(
+    organization_id: UUID,
+    payload: QuestionInput,
+    request: Request,
+    user: User = Depends(current_user),
+    session: Session = Depends(database_session),
+) -> StreamingResponse:
+    """The same question as above, as Server-Sent Events: ``phase``..., then one ``answer`` or ``error``.
+
+    Access is refused with plain HTTP before the stream opens. Once it is open the question runs to the
+    end even if the client leaves, so nothing may resend it.
+    """
+    _require_organization_scope(payload)
+    scope = OrganizationScope(organization_id)
+    user_id = user.id
+    try:
+        SpaceAccessResolver(session).resolve(
+            scope=scope, user_id=user_id, space_ids=payload.space_ids, strict=bool(payload.space_ids)
+        )
+        if payload.conversation_id:
+            ConversationService(session).history(
+                scope=scope, user_id=user_id, conversation_id=payload.conversation_id
+            )
+    except SpaceNotFound as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="space not found") from error
+    except SyncAccessDenied as error:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="not allowed") from error
+    # Release this request's connection: the question runs on its own session, in its own thread
+    # (a Session is not thread-safe, and this one is closed early if the client disconnects).
+    session.commit()
+
+    events: queue.Queue[tuple[str, dict[str, object]]] = queue.Queue()
+    state = request.app.state
+
+    def work() -> None:
+        try:
+            with state.session_factory() as own_session:  # closing rolls back whatever was not committed
+                response = _answer_question(
+                    own_session, state, organization_id, user_id, payload,
+                    on_phase=lambda phase, data: events.put(("phase", {"phase": phase, **data})),
+                )
+            events.put(("answer", jsonable_encoder(response)))
+        except HTTPException as error:
+            events.put(("error", {"status": error.status_code, "detail": error.detail}))
+        except EntitlementError as error:
+            blockers = getattr(error, "blockers", None)
+            events.put(("error", {
+                "status": error.status_code, **error.body(), **({"blockers": blockers} if blockers else {}),
+            }))
+        except Exception:
+            logger.exception("question stream failed")
+            events.put(("error", {"status": 500, "detail": "Internal Server Error"}))
+
+    # copy_context keeps the request id and tracing of this request in the worker's logs.
+    threading.Thread(target=copy_context().run, args=(work,), name="question-stream").start()
+    return StreamingResponse(
+        _server_sent_events(events), media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+def _server_sent_events(events: "queue.Queue[tuple[str, dict[str, object]]]") -> Iterator[str]:
+    while True:
+        try:
+            kind, data = events.get(timeout=SSE_PING_SECONDS)
+        except queue.Empty:
+            yield ": ping\n\n"
+            continue
+        yield f"event: {kind}\ndata: {json.dumps(data, ensure_ascii=False, separators=(',', ':'))}\n\n"
+        if kind != "phase":
+            return
+
+
+def _require_organization_scope(payload: QuestionInput) -> None:
     if payload.scope == "folder":
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="organization scope is required")
     if payload.scope == "provider" and not payload.provider:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="provider is required")
+
+
+def _answer_question(
+    session: Session,
+    state: State,
+    organization_id: UUID,
+    user_id: UUID,
+    payload: QuestionInput,
+    on_phase: PhaseCallback | None = None,
+) -> dict[str, object]:
+    """One question end to end (quota, conversation, answer, commit), shared by both question routes."""
     try:
         scope = OrganizationScope(organization_id)
         if payload.space_ids:
             # A Space that is not the caller's does not exist for them: uniform 404 before anything runs.
             SpaceAccessResolver(session).resolve(
-                scope=scope, user_id=user.id, space_ids=payload.space_ids, strict=True
+                scope=scope, user_id=user_id, space_ids=payload.space_ids, strict=True
             )
-        service = QuestionService(session, request.app.state.semantic_provider)
+        service = QuestionService(session, state.semantic_provider)
         conversation_service = ConversationService(session)
         conversation, history = conversation_service.create_or_load(
-            scope=scope, user_id=user.id, conversation_id=payload.conversation_id, question=payload.question
+            scope=scope, user_id=user_id, conversation_id=payload.conversation_id, question=payload.question
         )
         request_context = {
             "scope": payload.scope,
@@ -323,30 +427,36 @@ def ask_organization_question(
         conversation_service.append(
             conversation=conversation, role="user", content=payload.question, context=request_context
         )
+        agent = payload.scope == "selection" and state.settings.agent_tools_enabled
+        if on_phase and not agent:
+            # No agent flow to report from: only the two phases the route itself knows.
+            on_phase("understanding", {})
+            on_phase("writing", {})
         if payload.scope == "selection":
             mentions = [(item.kind, item.node_id) for item in payload.mentions or []]
-            if request.app.state.settings.agent_tools_enabled:
+            if agent:
                 result, tool_results, references = agent_service_from_settings(
-                    session, request.app.state.semantic_provider, request.app.state.settings,
+                    session, state.semantic_provider, state.settings,
                 ).ask(
                     scope=scope,
-                    user_id=user.id,
+                    user_id=user_id,
                     question=payload.question,
                     providers=payload.providers or [],
                     mentions=mentions,
                     history=history,
                     space_ids=payload.space_ids,
+                    on_phase=on_phase,
                 )
             else:
                 result = service.ask_selection(
-                    scope=scope, user_id=user.id, question=payload.question,
+                    scope=scope, user_id=user_id, question=payload.question,
                     providers=payload.providers or [], mentions=mentions, space_ids=payload.space_ids,
                 )
                 tool_results = []
                 references = []
         else:
             result = service.ask_scope(
-                scope=scope, user_id=user.id,
+                scope=scope, user_id=user_id,
                 question=payload.question, question_scope=payload.scope, provider=payload.provider,
                 space_ids=payload.space_ids,
             )
