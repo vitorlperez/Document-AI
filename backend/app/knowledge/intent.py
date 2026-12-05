@@ -161,8 +161,8 @@ class IntentDecision:
     # "llm" when the classifier decided; "fallback" when it failed and relevance search answers.
     decided_by: str = "llm"
     standalone_query: str = ""
-    # Search text when it differs from standalone_query (Jev joins the conversation for
-    # retrieval only); empty means retrieval searches for the question itself.
+    # Search text when it differs from standalone_query (only set when the classifier
+    # supplies one); empty means retrieval searches for the question itself.
     retrieval_query: str = ""
 
 

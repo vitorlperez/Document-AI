@@ -34,7 +34,6 @@ PUBLIC_APP_URL=https://app.seudominio.com
 AUTH_PROXY_SECRET=<segredo aleatório compartilhado com o frontend e processos que carregam Settings>
 AUTH_TRUSTED_PROXY_CIDRS=<CIDRs delimitados dos peers do frontend>
 OPENAI_API_KEY=<segredo>
-TYPESAFE_API_KEY=<segredo; só a API usa, o worker ignora>
 GOOGLE_TOKEN_ENCRYPTION_KEY=<chave Fernet estável>
 MICROSOFT_TOKEN_ENCRYPTION_KEY=<chave Fernet estável>
 NOTION_TOKEN_ENCRYPTION_KEY=<chave Fernet estável>
