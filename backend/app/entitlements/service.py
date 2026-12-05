@@ -123,11 +123,11 @@ def require_can_invite(session: Session, organization_id: UUID, *, except_email:
     used = active_member_count(session, organization_id) + pending_invitation_count(
         session, organization_id, except_email=except_email)
     _check_seats(ent, used)
-    if ent.max_active_users is not None and not (
-            except_email and _is_active_anywhere(session, email=except_email)):  # quem já é ativo não pede assento
-        _lock_instance_seats(session)
-        _check_license_seats(
-            ent, active_user_count(session) + _pending_emails_instance_wide(session, except_email=except_email))
+    if ent.max_active_users is not None:
+        _lock_instance_seats(session)  # ANTES da isenção: a decisão "já é ativo" também precisa ser serializada
+        if not (except_email and _is_active_anywhere(session, email=except_email)):  # quem já é ativo não pede assento
+            _check_license_seats(
+                ent, active_user_count(session) + _pending_emails_instance_wide(session, except_email=except_email))
     return ent
 
 
@@ -139,9 +139,10 @@ def require_seat_available(session: Session, organization_id: UUID, *, user_id: 
     require_writable(ent)
     _require_members_allowed(ent)
     _check_seats(ent, active_member_count(session, organization_id))
-    if ent.max_active_users is not None and not (user_id is not None and _is_active_anywhere(session, user_id=user_id)):
-        _lock_instance_seats(session)
-        _check_license_seats(ent, active_user_count(session))
+    if ent.max_active_users is not None:
+        _lock_instance_seats(session)  # ANTES da isenção (ver require_can_invite)
+        if not (user_id is not None and _is_active_anywhere(session, user_id=user_id)):
+            _check_license_seats(ent, active_user_count(session))
     return ent
 
 

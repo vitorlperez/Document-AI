@@ -92,3 +92,55 @@ def test_community_does_not_take_the_lock(engine):
         assert _lock_free(engine)
         assert active_user_count(session) == 3
         session.rollback()
+
+
+def _hold_lock(engine):
+    """Conexão A: uma transação concorrente de assento que já tomou o lock da instância e ainda não terminou."""
+    holder = engine.connect()
+    holder.execute(text("select pg_advisory_xact_lock(:k)"), {"k": _SEAT_LOCK_KEY})
+    return holder
+
+
+def _guard_must_wait_for_lock(engine, license_key, call):
+    """Conexão B roda o guard com lock_timeout curto: se ele pega o lock ANTES de decidir a isenção, espera e estoura
+    (LockNotAvailable); se decide a isenção sem lock, passa direto (a janela de overshoot do achado r1)."""
+    from sqlalchemy.exc import OperationalError
+
+    with Session(engine) as seed:
+        org_a = _seed(seed, 2)  # 2 ativos = teto
+        org_b = Organization(name="B")
+        seed.add(org_b)
+        seed.commit()
+        active_user = seed.scalar(select(User).where(User.email == "m0@example.test"))
+        a_id, b_id, user_id = org_a.id, org_b.id, active_user.id
+    holder = _hold_lock(engine)
+    try:
+        with Session(engine) as session:
+            entitlements_for(session, b_id, _settings(sign_token(license_key, max_active_users=2)))
+            session.execute(text("set local lock_timeout = '300ms'"))
+            with pytest.raises(OperationalError):
+                call(session, b_id, user_id)
+    finally:
+        holder.rollback()
+        holder.close()
+    with Session(engine) as session:  # liberado o lock, a isenção vale: quem já é ativo não consome assento
+        entitlements_for(session, b_id, _settings(sign_token(license_key, max_active_users=2)))
+        assert call(session, b_id, user_id)
+        session.rollback()
+    assert a_id
+
+
+def test_accept_of_an_already_active_user_waits_for_the_instance_lock(engine, license_key):
+    from app.entitlements.service import require_seat_available
+
+    _guard_must_wait_for_lock(
+        engine, license_key, lambda s, org, user: require_seat_available(s, org, user_id=user)
+    )
+
+
+def test_invite_of_an_already_active_email_waits_for_the_instance_lock(engine, license_key):
+    from app.entitlements.service import require_can_invite
+
+    _guard_must_wait_for_lock(
+        engine, license_key, lambda s, org, user: require_can_invite(s, org, except_email="m0@example.test")
+    )
