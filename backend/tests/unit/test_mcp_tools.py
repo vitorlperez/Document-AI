@@ -37,7 +37,8 @@ def test_tool_signatures_expose_no_scope_parameters():
         function = getattr(tools, name)
         if name == "run_search":
             # space_ids only NARROWS to the linked user's own Spaces (a foreign one is "not found"); it never grants.
-            assert set(inspect.signature(function).parameters) - {"session", "principal"} == {"query", "space_ids"}
+            # `embedder` is server-side injection (never an MCP argument: asgi.py builds the call from fixed keys).
+            assert set(inspect.signature(function).parameters) - {"session", "principal"} == {"query", "space_ids", "embedder"}
             continue
         assert_no_scope_parameters(function)
         assert set(inspect.signature(function).parameters) - {"session", "principal"} <= {"query", "id"}
@@ -136,3 +137,26 @@ def test_search_sanitizes_snippets_and_marks_all_results_untrusted(factory, monk
     monkeypatch.setattr(tools.RetrievalService, "search", lambda *_args, **_kwargs: [])
     with factory() as session:
         assert tools.run_search(session, _principal(a), "Aurora")["metadata"] == result["metadata"]
+
+
+class _MeaningEmbedder:
+    def embed(self, *, texts):
+        return [[1.0, 0.0] for _ in texts]
+
+
+class _FreeMeter:
+    def charge(self, *, scope, tokens):
+        return None
+
+
+def test_search_with_an_embedder_finds_by_meaning_and_without_one_stays_lexical(factory):
+    from app.knowledge.hybrid import HybridRetriever
+
+    a = seed_tenant(factory, "A", "Projeto Aurora entrega em setembro")
+    with factory() as session:
+        assert tools.run_search(session, _principal(a), "palavra ausente")["results"] == []
+        assert tools.run_search(session, _principal(a), "palavra ausente", embedder=None)["results"] == []
+        hybrid = HybridRetriever(session, _MeaningEmbedder(), meter=_FreeMeter())
+        assert [h.document_id for h in hybrid.search(
+            scope=_principal(a).scope, user_id=a.user_id, query="palavra ausente", limit=10,
+            selection=tools._selection(session, _principal(a)))] == [a.document_id]

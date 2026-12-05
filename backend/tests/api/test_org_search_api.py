@@ -83,3 +83,20 @@ def test_non_members_and_anonymous_are_refused(world_api):
     client, _, _gateway, world = world_api
     client.cookies.clear()
     assert search(client, world, "politica").status_code == 401
+
+
+def test_org_search_score_is_the_rrf_of_the_best_chunk_when_semantic_is_available(world_api, monkeypatch):
+    from app.api.search_deps import query_embedder
+    from app.knowledge import hybrid
+
+    client, _, gateway, world = world_api
+    monkeypatch.setattr(hybrid.TransactionalUsageMeter, "charge", lambda self, *, scope, tokens: None)
+    client.app.dependency_overrides[query_embedder] = lambda: FakeSemanticProvider()
+    try:
+        as_user(client, gateway, "carla")
+        body = search(client, world, "reajuste").json()
+    finally:
+        client.app.dependency_overrides.pop(query_embedder, None)
+    assert body["results"] and all(0 < item["score"] <= 2 / (hybrid.RRF_K + 1) for item in body["results"])
+    assert set(body["results"][0]) == {
+        "document_id", "title", "url", "snippet", "page_number", "score", "source_provider", "spaces"}

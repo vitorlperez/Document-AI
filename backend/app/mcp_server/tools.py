@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.access.principal import Principal
 from app.access.scope import ScopedAccess
 from app.ingestion.service import SyncAccessDenied
+from app.knowledge.hybrid import HybridRetriever, QueryEmbedder
 from app.knowledge.models import Document
 from app.knowledge.retrieval import RetrievalService
 from app.knowledge.untrusted import UNTRUSTED_NOTICE, strip_invisible
@@ -41,12 +42,15 @@ def _spaces(refs) -> list[dict[str, str]]:
     return [{"id": str(ref.id), "name": strip_invisible(ref.name)[:TITLE_CHARS]} for ref in refs]
 
 
-def run_search(session: Session, principal: Principal, query: str, space_ids: list[str] | None = None) -> dict[str, object]:
+def run_search(
+    session: Session, principal: Principal, query: str, space_ids: list[str] | None = None, *,
+    embedder: QueryEmbedder | None = None,
+) -> dict[str, object]:
     principal.require("search:read")
     access = ScopedAccess(session, principal)
     try:
         with access.narrowed(_space_ids(space_ids)):  # a Space that is not the user's does not exist
-            hits = RetrievalService(session).search(
+            hits = HybridRetriever(session, embedder).search(
                 scope=principal.scope, user_id=principal.user_id, query=query[:500],
                 selection=_selection(session, principal), limit=SEARCH_LIMIT,
             )

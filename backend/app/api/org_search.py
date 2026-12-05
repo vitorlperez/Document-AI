@@ -6,11 +6,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.auth import current_user, database_session
+from app.api.search_deps import query_embedder
 from app.core.scoping import OrganizationScope
 from app.identity.models import User
 from app.ingestion.service import SyncAccessDenied
+from app.knowledge.hybrid import HybridRetriever, QueryEmbedder
 from app.knowledge.presentation import short_citation_excerpt
-from app.knowledge.retrieval import MAX_SEARCH_LIMIT, RetrievalService
+from app.knowledge.retrieval import MAX_SEARCH_LIMIT
 from app.knowledge.space_seals import spaces_payload
 from app.knowledge.untrusted import UNTRUSTED_NOTICE, safe_label, strip_invisible
 from app.library.service import LibraryService
@@ -31,7 +33,7 @@ class OrganizationSearchInput(BaseModel):
 @router.post("/organizations/{organization_id}/search")
 def search_organization(
     organization_id: UUID, payload: OrganizationSearchInput, user: User = Depends(current_user),
-    session: Session = Depends(database_session),
+    session: Session = Depends(database_session), embedder: QueryEmbedder | None = Depends(query_embedder),
 ) -> dict[str, object]:
     scope = OrganizationScope(organization_id)
     try:
@@ -40,7 +42,7 @@ def search_organization(
         with narrowed_to_spaces(payload.space_ids):
             selection = LibraryService(session).resolve_question_selection(
                 scope=scope, user_id=user.id, providers=ALL_PROVIDERS, mentions=[])
-            hits = RetrievalService(session).search(
+            hits = HybridRetriever(session, embedder).search(
                 scope=scope, user_id=user.id, query=payload.query, selection=selection, limit=payload.limit)
     except SpaceNotFound as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "space not found") from error
