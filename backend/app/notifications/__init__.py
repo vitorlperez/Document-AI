@@ -1,1 +1,1 @@
-"""In-app notifications, per-user delivery preferences and the jobs that feed them."""
+"""In-app notification and per-user delivery preference models (kept until the table-drop lane)."""

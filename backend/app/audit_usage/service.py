@@ -1,21 +1,18 @@
-"""Tenant-scoped saved-query ownership and monthly cost guardrails."""
+"""Monthly usage/cost guardrails."""
 
 from datetime import UTC, date, datetime
-from uuid import UUID
 
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.audit_usage.models import SavedQuery, UsageRecord
+from app.audit_usage.models import UsageRecord
 from app.core.config import Settings, get_settings
 from app.core.scoping import OrganizationScope
 from app.entitlements.catalog import default_upgrade_target
 from app.entitlements.errors import EntitlementError
 from app.entitlements.resolver import Entitlements, entitlements_for
-from app.integrations.google_drive import GoogleAccessDenied
-from app.workspaces.service import WorkspaceService
 
 
 def _settings(settings: Settings | None) -> Settings:
@@ -52,35 +49,6 @@ class UsageLimitExceeded(EntitlementError):
                  limit: int | None = None, used: int | None = None, upgrade_to: str | None = None,
                  status_code: int | None = None) -> None:
         super().__init__(code, message, limit=limit, used=used, upgrade_to=upgrade_to, status_code=status_code)
-
-
-class SavedQueryService:
-    def __init__(self, session: Session): self.session = session
-    def list(self, *, scope: OrganizationScope, user_id: UUID, workspace_folder_id: UUID) -> list[SavedQuery]:
-        WorkspaceService(self.session).require_member_access(scope=scope, user_id=user_id, workspace_folder_id=workspace_folder_id)
-        return list(self.session.scalars(select(SavedQuery).where(SavedQuery.organization_id == scope.organization_id, SavedQuery.workspace_folder_id == workspace_folder_id, SavedQuery.user_id == user_id).order_by(SavedQuery.created_at.desc(), SavedQuery.id)))
-    def create(self, *, scope: OrganizationScope, user_id: UUID, workspace_folder_id: UUID, name: str, query: str, filters: dict[str, object]) -> SavedQuery:
-        WorkspaceService(self.session).require_member_access(scope=scope, user_id=user_id, workspace_folder_id=workspace_folder_id)
-        saved = SavedQuery(organization_id=scope.organization_id, workspace_folder_id=workspace_folder_id, user_id=user_id, name=name, query=query, filters=filters)
-        self.session.add(saved); self.session.flush(); return saved
-    def update(self, *, scope: OrganizationScope, user_id: UUID, saved_query_id: UUID, name: str) -> SavedQuery:
-        saved = self._own(scope=scope, user_id=user_id, saved_query_id=saved_query_id); saved.name=name; self.session.flush(); return saved
-    def set_followed(self, *, scope: OrganizationScope, user_id: UUID, saved_query_id: UUID, followed: bool) -> SavedQuery:
-        saved = self._own(scope=scope, user_id=user_id, saved_query_id=saved_query_id)
-        saved.followed = followed
-        if not followed: saved.last_answer = None; saved.last_checked_at = None
-        self.session.flush(); return saved
-    def delete(self, *, scope: OrganizationScope, user_id: UUID, saved_query_id: UUID) -> None:
-        self.session.delete(self._own(scope=scope, user_id=user_id, saved_query_id=saved_query_id)); self.session.flush()
-    def _own(self, *, scope: OrganizationScope, user_id: UUID, saved_query_id: UUID) -> SavedQuery:
-        saved = self.session.scalar(select(SavedQuery).where(SavedQuery.id == saved_query_id, SavedQuery.organization_id == scope.organization_id, SavedQuery.user_id == user_id))
-        if saved is None: raise GoogleAccessDenied("saved query access denied")
-        WorkspaceService(self.session).require_member_access(
-            scope=scope,
-            user_id=user_id,
-            workspace_folder_id=saved.workspace_folder_id,
-        )
-        return saved
 
 
 class UsageService:

@@ -1,11 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { btn } from "../app/ui/button-variants.ts";
-import { canEditAutomation } from "../app/product/automations-model.ts";
-import { AutomationDeleteDialog } from "../app/product/automation-delete-dialog.tsx";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const globals = read("../app/globals.css");
@@ -71,49 +67,7 @@ test("CSS cobre variantes e estados hover/press/focus/disabled/loading só com t
   assert.match(globals, /@import "\.\/buttons\.css"/);
 });
 
-test("telas não usam mais botões neutros soltos: automação, integrações, biblioteca e equipe usam btn()", () => {
-  assert.doesNotMatch(read("../app/product/automation-editor.tsx"), /automationButton/);
-  for (const file of ["automations-screen", "automation-history", "automation-webhooks", "automation-report-view", "integrations-screen", "library-screen", "team-staff"]) assert.match(read(`../app/product/${file}.tsx`), /btn\("/, file);
-  const screen = read("../app/product/automations-screen.tsx");
-  assert.match(screen, /btn\("primary"\)\} aria-label=\{`Executar agora/);
-  assert.match(screen, /btn\("secondary"\)\} aria-label=\{`Editar/);
-  assert.match(screen, /btn\("ghost"\)\} aria-label=\{`Ver histórico/);
-  assert.match(screen, /btn\("danger-ghost"[^)]*\)\}[^>]*aria-label=\{`Excluir automação/);
+test("telas não usam mais botões neutros soltos: integrações, biblioteca e equipe usam btn()", () => {
+  for (const file of ["integrations-screen", "library-screen", "team-staff"]) assert.match(read(`../app/product/${file}.tsx`), /btn\("/, file);
 });
 
-test("excluir: só criador, Owner e Admin", () => {
-  assert.equal(canEditAutomation("owner", "u1", "u2"), true);
-  assert.equal(canEditAutomation("admin", "u1", "u2"), true);
-  assert.equal(canEditAutomation("member", "u1", "u1"), true);
-  assert.equal(canEditAutomation("member", "u1", "u2"), false);
-  assert.equal(canEditAutomation("member", "u1", null), false);
-  assert.match(read("../app/product/automations-screen.tsx"), /canEditAutomation\(company\.role, item\.created_by_user_id, currentUserId\)/);
-  assert.match(read("../app/product-app.tsx"), /currentUserId=\{user\?\.id\}/);
-});
-
-test("modal de exclusão: alertdialog com nome, aviso do histórico/PDFs e botão Excluir destrutivo", () => {
-  const html = renderToStaticMarkup(createElement(AutomationDeleteDialog, { name: "Resumo semanal", busy: false, error: null, onConfirm() {}, onCancel() {} }));
-  assert.match(html, /<dialog[^>]*role="alertdialog"[^>]*aria-modal="true"[^>]*aria-labelledby=/);
-  assert.match(html, /aria-describedby=/);
-  assert.ok(html.includes("Resumo semanal"));
-  assert.match(html, /histórico de execuções e os PDFs/);
-  assert.match(html, /btn btn-destructive[^>]*>Excluir</);
-  assert.match(html, /btn btn-ghost[^>]*>Cancelar</);
-  const busy = renderToStaticMarkup(createElement(AutomationDeleteDialog, { name: "A", busy: true, error: "falhou", onConfirm() {}, onCancel() {} }));
-  assert.match(busy, /aria-busy="true"[^>]*>Excluindo…/);
-  assert.match(busy, /role="alert"[^>]*>falhou/);
-  const source = read("../app/product/automation-delete-dialog.tsx");
-  for (const re of [/useDialogBackdropClose/, /\.showModal\(/, /closeDialogAnimated\(/, /trigger\?\.isConnected/, /onCancel=.*preventDefault\(\)/]) assert.match(source, re);
-});
-
-test("fluxo de exclusão: DELETE, toast de sucesso/erro e remoção animada com tokens", () => {
-  const screen = read("../app/product/automations-screen.tsx");
-  assert.match(screen, /method: "DELETE"/);
-  assert.match(screen, /showToast\("success"/);
-  assert.match(screen, /showToast\("error"/);
-  assert.match(screen, /automation-card-leaving/);
-  assert.match(screen, /exitDelayMs\(/);
-  const css = read("../app/product/automation-modal.css");
-  assert.match(css, /\.automation-card\.automation-card-leaving[^}]*var\(--motion-base\)/);
-  assert.doesNotMatch(css, /\d+ms|cubic-bezier/);
-});

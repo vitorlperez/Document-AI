@@ -132,60 +132,6 @@ def seed_indexed_document(factory: sessionmaker[Session], *, organization_id: UU
         return folder.id
 
 
-def test_saved_queries_api_persists_only_query_metadata_and_supports_owner_crud(search_api) -> None:
-    client, factory, gateway = search_api
-    login(client, gateway, code="owner", email="owner@example.test", subject="owner")
-    organization_id = create_organization(client)
-    folder_id = seed_indexed_document(factory, organization_id=organization_id)
-    created = client.post(
-        f"/workspace-folders/{folder_id}/saved-queries?organization_id={organization_id}",
-        json={"name": "Launch", "query": "When is launch?", "filters": {"type": "briefing"}},
-    )
-    saved_id = created.json()["id"]
-    listed = client.get(f"/workspace-folders/{folder_id}/saved-queries?organization_id={organization_id}")
-    renamed = client.patch(f"/saved-queries/{saved_id}?organization_id={organization_id}", json={"name": "Launch date"})
-    deleted = client.delete(f"/saved-queries/{saved_id}?organization_id={organization_id}")
-    assert created.status_code == 201 and "answer" not in created.json()
-    assert listed.json()[0]["query"] == "When is launch?"
-    assert renamed.json()["name"] == "Launch date"
-    assert deleted.status_code == 204
-
-
-def test_saved_query_rejects_response_or_retrieved_content_payloads(search_api) -> None:
-    client, factory, gateway = search_api
-    login(client, gateway, code="owner", email="owner@example.test", subject="owner")
-    organization_id = create_organization(client)
-    folder_id = seed_indexed_document(factory, organization_id=organization_id)
-
-    response = client.post(
-        f"/workspace-folders/{folder_id}/saved-queries?organization_id={organization_id}",
-        json={"name": "Unsafe", "query": "launch", "filters": {"answer": "September"}},
-    )
-
-    assert response.status_code == 422
-
-
-def test_other_member_cannot_modify_owner_saved_query_or_access_forged_folder(search_api) -> None:
-    client, factory, gateway = search_api
-    login(client, gateway, code="owner", email="owner@example.test", subject="owner")
-    organization_id = create_organization(client)
-    folder_id = seed_indexed_document(factory, organization_id=organization_id)
-    saved_id = client.post(
-        f"/workspace-folders/{folder_id}/saved-queries?organization_id={organization_id}",
-        json={"name": "Owner", "query": "Owner query", "filters": {}},
-    ).json()["id"]
-    login(client, gateway, code="member", email="member@example.test", subject="member")
-    with factory.begin() as session:
-        member = session.query(User).filter_by(email="member@example.test").one()
-        session.add(Membership(organization_id=organization_id, user_id=member.id, role=MembershipRole.MEMBER, is_active=True))
-    listed = client.get(f"/workspace-folders/{folder_id}/saved-queries?organization_id={organization_id}")
-    renamed = client.patch(f"/saved-queries/{saved_id}?organization_id={organization_id}", json={"name": "Forged"})
-    deleted = client.delete(f"/saved-queries/{saved_id}?organization_id={organization_id}")
-    forged = client.get(f"/workspace-folders/{UUID(int=0)}/saved-queries?organization_id={organization_id}")
-    assert listed.status_code == 200 and listed.json() == []
-    assert renamed.status_code == deleted.status_code == forged.status_code == 403
-
-
 def test_question_limit_blocks_only_the_new_question_and_leaves_library_search_readable(search_api) -> None:
     client, factory, gateway = search_api
     client.app.state.semantic_provider = FakeSemanticProvider()

@@ -11,7 +11,7 @@ import {
 } from "./types-and-api";
 import { billingUiVisible } from "./edition-model.mjs";
 import { BillingGate } from "./edition-gate";
-import "./automation-modal.css";
+import "./modal-dialog.css";
 
 export const notifyPlanChanged = () => { if (typeof window !== "undefined") window.dispatchEvent(new Event(PLAN_CHANGED_EVENT)); };
 const adminPlanPath = (companyId: string) => companyPath(companyId, "/admin#plano");
@@ -58,8 +58,8 @@ export function PlanDialog({ title, onClose, busy = false, children }: { title: 
     closeDialogAnimated(dialog.current, () => onClosed.current());
   }
   useDialogBackdropClose(dialog, requestClose, busy);
-  return <dialog ref={dialog} aria-modal="true" aria-labelledby={titleId} aria-busy={busy} data-testid="plan-dialog" className="automation-modal automation-modal-confirm" data-arquivio-motion-root="" onCancel={(event) => { event.preventDefault(); requestClose(); }}>
-    <section data-arquivio-motion="panel" className="automation-modal-panel">
+  return <dialog ref={dialog} aria-modal="true" aria-labelledby={titleId} aria-busy={busy} data-testid="plan-dialog" className="modal-dialog modal-dialog-confirm" data-arquivio-motion-root="" onCancel={(event) => { event.preventDefault(); requestClose(); }}>
+    <section data-arquivio-motion="panel" className="modal-dialog-panel">
       <h2 id={titleId} className="text-xl font-semibold">{title}</h2>
       <div className="mt-3 space-y-3 text-sm">{children}</div>
       <div className="mt-6 flex justify-end"><button type="button" disabled={busy} className={btn("ghost")} onClick={requestClose}>Fechar</button></div>
@@ -280,7 +280,7 @@ function PlanBillingSectionInner({ company, setNotice }: { company: Company; set
     } finally { setBusy(null); }
   }
   async function downgrade() {
-    if (!window.confirm("Voltar para uma conta pessoal? Automações além do limite pessoal serão pausadas.")) return;
+    if (!window.confirm("Voltar para uma conta pessoal?")) return;
     setBusy("downgrade"); setMessage(null); setBlockers([]);
     try {
       await api(`/organizations/${company.id}/downgrade`, { method: "POST", body: JSON.stringify({ plan_key: "personal_basic" }) });
@@ -303,7 +303,7 @@ function PlanBillingSectionInner({ company, setNotice }: { company: Company; set
     </dl>
     {legacy && <p className="mt-4 text-sm text-muted-foreground">Esta conta é anterior aos planos e segue sem novos limites ou bloqueios.</p>}
     {billing?.subscription && <p className="mt-4 text-sm text-muted-foreground">Assinatura {subscriptionStatusLabel(billing.subscription.status)}{billing.subscription.interval ? ` · ${billing.subscription.interval === "year" ? "anual" : "mensal"}` : ""}{billing.subscription.current_period_end ? ` · renova em ${dateFormat(billing.subscription.current_period_end)}` : ""}{billing.subscription.cancel_at_period_end ? " · cancelada ao fim do período" : ""}.</p>}
-    {ents && !legacy && block.plan_key !== "expired" && <p className="mt-3 text-xs text-muted-foreground">Limites: {limitText(ents.max_spaces)} Espaços · {limitText(ents.max_automations)} automações · {limitText(ents.max_data_sources)} fontes · {limitText(ents.max_api_keys)} chaves de API.</p>}
+    {ents && !legacy && block.plan_key !== "expired" && <p className="mt-3 text-xs text-muted-foreground">Limites: {limitText(ents.max_spaces)} Espaços · {limitText(ents.max_data_sources)} fontes · {limitText(ents.max_api_keys)} chaves de API.</p>}
     {pendingPayment && <p role="status" data-testid="payment-pending" className="mt-4 flex items-start gap-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900"><Clock3 size={16} className="mt-0.5 shrink-0" aria-hidden="true" />{pendingPayment}</p>}
     {message && <p role={message.tone === "error" ? "alert" : "status"} aria-busy={confirming} data-testid="plan-message" data-pending={confirming ? "true" : undefined} className={`mt-4 rounded-md px-3 py-2 text-sm ${message.tone === "error" ? "bg-rose-50 text-rose-800" : "bg-sage text-ink"}`}>{message.text}</p>}
     {blockers.length > 0 && <ul data-testid="downgrade-blockers" className="mt-2 list-disc space-y-1 pl-5 text-sm text-rose-800">{blockers.map((item) => <li key={item}>{item}</li>)}</ul>}

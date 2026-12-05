@@ -1,7 +1,7 @@
 // Lógica pura da tela de staff "Plano e cortesia" (contrato: docs/contas-pessoal-empresa.md §14).
 export const REASON_MAX = 240;
 export const LIMIT_FIELDS = [
-  ["max_members", "Máx. membros"], ["max_spaces", "Máx. Espaços"], ["max_automations", "Máx. automações"],
+  ["max_members", "Máx. membros"], ["max_spaces", "Máx. Espaços"],
   ["max_api_keys", "Máx. chaves de API"], ["max_data_sources", "Máx. fontes de dados"], ["active_documents", "Documentos ativos"],
 ];
 export const SOURCE_LABELS = { comp: "Cortesia", subscription: "Assinatura", trial: "Teste", legacy: "Legado", expired: "Expirada" };

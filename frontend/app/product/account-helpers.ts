@@ -27,12 +27,12 @@ export function accountMenuItems(role: Role): AccountMenuItem[] {
   return [{ key: "profile", label: "Perfil", suffix: "/profile" }];
 }
 
-export type OrgMenuItemKey = "spaces" | "automations" | "integrations" | "team" | "admin" | "developer";
+export type OrgMenuItemKey = "spaces" | "integrations" | "team" | "admin" | "developer";
 export type OrgMenuItem = { key: OrgMenuItemKey; label: string; suffix: string };
 export type OrgMenuSection = { key: "work" | "manage"; label: string; items: OrgMenuItem[] };
 
 /**
- * Org menu sections by role. Same rules the former tabs/avatar items had: Espaços and Automações for everyone;
+ * Org menu sections by role. Same rules the former tabs/avatar items had: Espaços for everyone;
  * Integrações, Uso e limites and API e MCP for owners/admins; Equipe for owners only. A section with no items is dropped
  * (a member never sees "Gerenciar").
  */
@@ -40,7 +40,6 @@ export function orgMenuSections(role: Role): OrgMenuSection[] {
   const sections: OrgMenuSection[] = [
     { key: "work", label: "Trabalho", items: [
       { key: "spaces", label: "Espaços", suffix: "/spaces" },
-      { key: "automations", label: "Automações", suffix: "/automations" },
     ] },
     { key: "manage", label: "Gerenciar", items: [
       ...(canManageOrganization(role) ? [{ key: "integrations" as const, label: "Integrações", suffix: "/integrations" }] : []),
@@ -76,7 +75,7 @@ export function filterDestinations(destinations: PaletteDestination[], query: st
 }
 
 /** Route suffixes that are not the chat: the shell treats them as "outside the two primary tabs". */
-export const SECONDARY_SUFFIXES = ["/team", "/integrations", "/automations", "/developer", "/admin", "/profile", "/spaces"] as const;
+export const SECONDARY_SUFFIXES = ["/team", "/integrations", "/developer", "/admin", "/profile", "/spaces"] as const;
 
 /** Which primary tab is active: chat, library or none (secondary pages). */
 export function activePrimaryTab(pathname: string): "chat" | "library" | null {

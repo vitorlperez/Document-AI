@@ -9,7 +9,6 @@ from time import monotonic
 from uuid import UUID
 
 from celery import Celery
-from celery.schedules import crontab
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -73,14 +72,6 @@ def beat_schedule(interval_minutes: int, sa_enabled: bool = False) -> dict[str, 
         "purge-hidden-derived": {
             "task": "document_intelligence.ingestion.purge_hidden_derived",
             "schedule": timedelta(days=1),
-        },
-        "weekly-what-changed-digest": {
-            "task": "document_intelligence.ingestion.weekly_digest",
-            "schedule": crontab(day_of_week=1, hour=8, minute=0),
-        },
-        "automations-tick": {
-            "task": "document_intelligence.ingestion.automations_tick",
-            "schedule": timedelta(minutes=5),
         },
     }
 
@@ -480,99 +471,6 @@ def purge_hidden_derived_task() -> dict[str, int]:
         return counts
 
 
-def _semantic_provider(settings: Settings) -> OpenAIQuestionProvider | None:
-    key = settings.openai_api_key.get_secret_value() if settings.openai_api_key else None
-    return OpenAIQuestionProvider(key) if key else None
-
-
-def refresh_followed_after_sync(session: Session, settings: Settings, workspace_folder_id: UUID) -> None:
-    """Re-ask followed saved queries of a synced folder; never allowed to fail the sync."""
-    try:
-        provider = _semantic_provider(settings)
-        if provider is None:
-            return
-        from app.notifications.followed import refresh_followed_queries
-        from app.organizations.delivery import email_delivery_from_settings
-
-        refresh_followed_queries(
-            session, workspace_folder_id=workspace_folder_id, provider=provider,
-            email=email_delivery_from_settings(settings), app_url=settings.public_app_url,
-        )
-        session.commit()
-    except Exception:
-        # Notifications are best effort after a completed sync; the sync itself must stay successful.
-        logger.exception("followed query refresh failed")
-        session.rollback()
-
-
-def trigger_automations_after_sync(session: Session, settings: Settings, workspace_folder_id: UUID) -> None:
-    """Queue folder_changed automations of a synced folder; never allowed to fail the sync."""
-    try:
-        if _semantic_provider(settings) is None:
-            return  # without an AI key no automation can run
-        from app.automations.triggers import enqueue_folder_changed
-
-        enqueue_folder_changed(session, workspace_folder_id=workspace_folder_id, send_task=celery_app.send_task)
-    except Exception:
-        logger.exception("automation trigger after sync failed")
-        session.rollback()
-
-
-@celery_app.task(name="document_intelligence.ingestion.automations_tick")
-def automations_tick_task() -> dict[str, int]:
-    """Every 5 minutes: queue the schedule automations that are due."""
-    from app.automations.triggers import enqueue_due_schedules
-
-    session_factory = build_session_factory(build_engine(get_settings()))
-    with session_factory() as session:
-        return enqueue_due_schedules(session, send_task=celery_app.send_task)
-
-
-@celery_app.task(name="document_intelligence.ingestion.run_automation")
-def run_automation_task(run_id: str) -> str | None:
-    from app.automations.executor import execute_run
-    from app.organizations.delivery import email_delivery_from_settings
-
-    settings = get_settings()
-    session_factory = build_session_factory(build_engine(settings))
-    with session_factory() as session:
-        return execute_run(session, UUID(run_id), provider=_semantic_provider(settings),
-                           email=email_delivery_from_settings(settings), app_url=settings.public_app_url,
-                           send_task=celery_app.send_task)
-
-
-@celery_app.task(bind=True, name="document_intelligence.ingestion.deliver_webhook", max_retries=4)
-def deliver_webhook_task(self, delivery_id: str) -> str:  # type: ignore[no-untyped-def]
-    """Send one signed ``automation.completed`` webhook; exponential backoff (30s, 60s, 120s, 240s) on retryable failures."""
-    from app.automations.webhooks import attempt_delivery, retry_delay
-
-    session_factory = build_session_factory(build_engine(get_settings()))
-    with session_factory() as session:
-        outcome = attempt_delivery(session, UUID(delivery_id))
-        if outcome == "retry":
-            from app.automations.models import WebhookDelivery
-            delivery = session.get(WebhookDelivery, UUID(delivery_id))
-            raise self.retry(countdown=retry_delay(delivery.attempts if delivery else 1))
-        return outcome
-
-
-@celery_app.task(name="document_intelligence.ingestion.weekly_digest")
-def weekly_digest_task() -> dict[str, int]:
-    """Monday "what changed" digest per organization; silent when nothing changed."""
-    settings = get_settings()
-    provider = _semantic_provider(settings)
-    if provider is None:
-        return {"organizations": 0, "notified": 0}
-    from app.notifications.digest import send_weekly_digests
-    from app.organizations.delivery import email_delivery_from_settings
-
-    session_factory = build_session_factory(build_engine(settings))
-    with session_factory() as session:
-        return send_weekly_digests(
-            session, provider=provider, email=email_delivery_from_settings(settings), app_url=settings.public_app_url,
-        )
-
-
 def _fail(service: IngestionService, session: Session, job_id: UUID, run_token: str, code: str) -> None:
     """Mark the job failed with ``code`` and commit (the pair every failure path repeats)."""
     service.fail(job_id=job_id, error_code=code, expected_run_token=run_token)
@@ -694,7 +592,7 @@ def _discover_kwargs(
 
 
 def _embedding_service(session: Session, settings: Settings) -> EmbeddingService:
-    """Embedding service for the sync. Not ``_semantic_provider``: it builds the provider even without a key."""
+    """Embedding service for the sync; the provider is built even without a key (embedding then fails per document)."""
     return EmbeddingService(
         session,
         OpenAIQuestionProvider(
@@ -992,8 +890,6 @@ def reconcile_workspace_folder(self, job_id: str) -> None:  # type: ignore[no-un
             )
             _store_cursors(session, source, provider, discovery, selections, completed_job)
             session.commit()
-            refresh_followed_after_sync(session, settings, job.workspace_folder_id)
-            trigger_automations_after_sync(session, settings, job.workspace_folder_id)
             logger.info(
                 "workspace reconciliation complete",
                 extra={

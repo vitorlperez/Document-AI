@@ -5,7 +5,6 @@ import { usePathname } from "next/navigation";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Toast, ToastViewport } from "../ui";
 import { Brand } from "../brand";
-import { NotificationBell } from "./notification-bell";
 import { AccountMenu } from "./account-menu";
 import { OrgMenu } from "./org-menu";
 import { PlanErrorHost, PlanLabel } from "./plan-ui";
@@ -96,7 +95,7 @@ export function Shell({ user, company, companies, children, alertMessage, alertT
         <div className="product-header-end">
           <PlanLabel company={company} />
           <button type="button" onClick={openPalette} data-tour="search" aria-label="Buscar (atalho: Ctrl K)" title="Buscar" className="shell-search-trigger mo-interactive"><Search size={16} aria-hidden="true" /><span>Buscar…</span><kbd>{isMac() ? "⌘K" : "Ctrl K"}</kbd></button>
-          <NotificationBell key={company.id} company={company} /><AccountMenu user={user} company={company} onNavigate={onNavigate} onLogout={onLogout} />
+          <AccountMenu user={user} company={company} onNavigate={onNavigate} onLogout={onLogout} />
         </div>
       </div>
     </header>}

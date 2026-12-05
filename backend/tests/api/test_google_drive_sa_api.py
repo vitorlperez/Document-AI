@@ -279,7 +279,7 @@ def prepare_on_demand(google_api):
     settings.google_sa_key_encryption_key = SecretStr(Fernet.generate_key().decode())
     settings.google_sa_pool_projects = "pool-a"
     sent = []
-    client.app.state.automation_send_task = lambda name, args: sent.append((name, args))
+    client.app.state.celery_send_task = lambda name, args: sent.append((name, args))
     return client, factory, org, sent
 
 

@@ -160,8 +160,6 @@ def test_platform_staff_cannot_use_tenant_content_or_drive_apis_and_overview_red
         client.get(f"/workspace-folders/{folder.id}/documents/failures?organization_id={organization.id}"),
         client.get(f"/library/search?organization_id={organization.id}&query=contract"),
         client.post(f"/organizations/{organization.id}/questions", json={"question": "What does it say?", "scope": "organization"}),
-        client.get(f"/workspace-folders/{folder.id}/saved-queries?organization_id={organization.id}"),
-        client.post(f"/workspace-folders/{folder.id}/saved-queries?organization_id={organization.id}", json={"name": "Secret", "query": "contract", "filters": {}}),
         client.get(f"/data-sources?organization_id={organization.id}"),
         client.post("/data-sources/google/oauth/start", json={"organization_id": str(organization.id)}),
         client.get(f"/organizations/{organization.id}/members"),

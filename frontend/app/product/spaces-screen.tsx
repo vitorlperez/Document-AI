@@ -292,7 +292,7 @@ function FoldersTab({ company, space, canEdit, setError, setNotice, onChanged }:
         <button type="button" className={btn("primary")} disabled={busy} aria-busy={busy} onClick={() => diff.revoke.length + diff.revokeNodes.length ? (setDialogError(null), setConfirming(true)) : void save()}>{busy && !confirming ? "Salvando…" : "Salvar alterações"}</button></div>
     </div>}
     {confirming && <SpaceConfirmDialog title={`Remover ${plural(diff.revoke.length + diff.revokeNodes.length, "pasta", "pastas")} de ${space.name}?`} confirmLabel="Salvar e remover" busyLabel="Salvando…" busy={busy} error={dialogError} onConfirm={() => void save()} onCancel={() => setConfirming(false)}>
-      <p>As pessoas de <strong>{space.name}</strong> deixam de ver, por este Espaço, o conteúdo de: {removedNames.join(", ")}. Conversas e automações que dependiam dessas pastas podem ser pausadas.</p>
+      <p>As pessoas de <strong>{space.name}</strong> deixam de ver, por este Espaço, o conteúdo de: {removedNames.join(", ")}. Trechos de conversas que dependiam dessas pastas serão ocultados.</p>
       <p className="text-muted-foreground">O que as pessoas veem por outros Espaços não muda.</p></SpaceConfirmDialog>}
   </div>;
 }

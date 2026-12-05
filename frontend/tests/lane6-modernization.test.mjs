@@ -4,7 +4,7 @@ import test from 'node:test';
 const read = (file) => readFileSync(new URL(`../app/${file}`, import.meta.url), 'utf8');
 
 test('lane 6 data loading has accessible skeletons instead of bare text', () => {
-  for (const file of ['access-settings.tsx', 'product/developer-screen.tsx', 'product/team-staff.tsx', 'product/profile-screen.tsx']) {
+  for (const file of ['access-settings.tsx', 'product/developer-screen.tsx', 'product/team-staff.tsx']) {
     const source = read(file);
     assert.match(source, /<LoadingBlock/);
     assert.match(source, /<Skeleton/);

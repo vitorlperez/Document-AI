@@ -136,7 +136,7 @@ def enable(
         if service.needs_labeling:
             queue.append(("document_intelligence.ingestion.label_drive_sa_robot", [str(service.needs_labeling)]))
         session.commit()  # the worker must see the committed row before it starts
-        send_task = getattr(request.app.state, "automation_send_task", None)
+        send_task = getattr(request.app.state, "celery_send_task", None)
         for name, args in queue:
             try:
                 send_task(name, args=args)

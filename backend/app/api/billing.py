@@ -119,11 +119,11 @@ def plan_json(plan, *, settings: Settings) -> dict[str, object]:
             "monthly_processed_bytes": plan.monthly_processed_bytes,
             "monthly_embedding_tokens": plan.monthly_embedding_tokens, "monthly_questions": plan.monthly_questions,
             "monthly_ocr_pages": plan.monthly_ocr_pages, "max_file_bytes": plan.max_file_bytes,
-            "max_automations": plan.max_automations, "max_api_keys": plan.max_api_keys,
+            "max_api_keys": plan.max_api_keys,
             "max_data_sources": plan.max_data_sources, "audit_log_retention_days": plan.audit_log_retention_days,
         },
         "features": {
-            "mcp": plan.mcp_enabled, "public_api": plan.public_api_enabled, "webhooks": plan.webhooks_enabled,
+            "mcp": plan.mcp_enabled, "public_api": plan.public_api_enabled,
             "audit_panel": plan.audit_panel_enabled, "sso": plan.sso_enabled,
             "providers": list(plan.allowed_providers) if plan.allowed_providers is not None else None,
         },
@@ -195,7 +195,7 @@ def downgrade(organization_id: UUID, request: Request, payload: DowngradeInput |
     org = guards.downgrade_to_personal(
         session, organization_id=organization_id, actor_user_id=user.id, plan_key=plan_key,
         provider=_provider(request), settings=_settings(request))
-    return {"id": str(org.id), "name": org.name, "paused_automations": getattr(org, "_paused_automations", 0)} | plan_state(
+    return {"id": str(org.id), "name": org.name} | plan_state(
         entitlements_for(session, org.id))
 
 

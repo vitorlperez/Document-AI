@@ -18,19 +18,11 @@ test("lane 1: abas têm indicador deslizante só com transform e menus saem anim
   assert.match(css, /scaleX\(var\(--tab-w/);
   assert.doesNotMatch(css, /\d+ms|cubic-bezier/);
   assert.doesNotMatch(css, /transition:[^;]*\b(width|height|left|top)\b/);
-  for (const file of ["product/account-menu.tsx", "product/notification-bell.tsx"]) assert.match(read(file), /<Transition show=\{open\}/);
-});
-
-test("lane 1: sino tem skeleton, estado vazio e estados de espera acessíveis", () => {
-  const bell = read("product/notification-bell.tsx");
-  assert.match(bell, /<LoadingBlock/);
-  assert.match(bell, /<EmptyState/);
-  assert.match(bell, /<Spinner/);
+  assert.match(read("product/account-menu.tsx"), /<Transition show=\{open\}/);
 });
 
 test("lane 1: contratos preservados (data-tour, PENDING_NOTICE_KEY fora da casca)", () => {
   assert.match(read("product/shell.tsx"), /data-tour="navigation"/);
   assert.match(read("mobile-nav.tsx"), /data-tour="new-conversation"/);
   assert.match(read("product/account-menu.tsx"), /data-tour="account"/);
-  assert.match(read("product/notification-bell.tsx"), /data-tour="notifications"/);
 });

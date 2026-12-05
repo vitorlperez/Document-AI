@@ -336,7 +336,6 @@ def test_partial_scope_reads_ready_when_only_siblings_are_unindexed(session):
 
 
 def test_member_impact_counts_what_a_folder_grant_gives_and_other_spaces_do_not_cover(session):
-    from app.automations.models import Automation
     from app.knowledge.models import Conversation, ConversationMessage
     tree = Tree(session)
     tree.grant(session, "diretoria", tree.y2026)
@@ -346,15 +345,11 @@ def test_member_impact_counts_what_a_folder_grant_gives_and_other_spaces_do_not_
     session.flush()
     session.add(ConversationMessage(conversation_id=conversation.id, position=1, role="assistant", content="r", context={},
                                     response={"answer": "r", "citations": [{"document_id": str(tree.doc["c2026"])}]}))
-    session.add(Automation(
-        organization_id=org, created_by_user_id=daniel, name="a", enabled=True, trigger_kind="schedule",
-        trigger_config={"frequency": "weekly", "weekday": 0, "hour": 8, "timezone": "America/Sao_Paulo"},
-        scope={"node_ids": [str(tree.y2026)]}, prompt="x", template="table", output_formats=[], recipients=[]))
     session.flush()
     service, diretoria = SpaceService(session), tree.world.spaces["diretoria"]
     impact = service.member_impact(tree.scope, tree.world.users["eva"], diretoria, daniel)
-    # the Diretoria scope document plus the file below the granted folder; the answer and the automation depend on it
-    assert impact == {"documents_lost": 2, "conversations_hidden": 1, "automations_paused": 1, "followed_queries_cleared": 0}
+    # the Diretoria scope document plus the file below the granted folder; the answer depends on it
+    assert impact == {"documents_lost": 2, "conversations_hidden": 1}
     tree.grant(session, "geral", tree.y2026)  # daniel keeps the same folder through Geral
     covered = service.member_impact(tree.scope, tree.world.users["eva"], diretoria, daniel)
-    assert covered == {"documents_lost": 1, "conversations_hidden": 0, "automations_paused": 0, "followed_queries_cleared": 0}
+    assert covered == {"documents_lost": 1, "conversations_hidden": 0}

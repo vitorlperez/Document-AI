@@ -21,7 +21,7 @@ export const SESSION_PATH = API_BASE.replace(/\/$/, "") === "/api" ? "/session" 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export type Role = "owner" | "admin" | "member";
-export type Screen = "home" | "company" | "library" | "team" | "integrations" | "developer" | "automations" | "spaces" | "admin" | "profile" | "staff" | "invitation";
+export type Screen = "home" | "company" | "library" | "team" | "integrations" | "developer" | "spaces" | "admin" | "profile" | "staff" | "invitation";
 export type Company = { id: string; name: string; membership_id: string; role: Role } & PlanBlock;
 export type User = { id: string; email: string; created_at?: string; is_platform_staff?: boolean };
 export type Folder = { id: string; name: string; status: string; last_synced_at: string | null; source_id?: string; external_folder_id?: string; selection_kind?: string; selection_folder_ids?: string[] };
@@ -41,7 +41,6 @@ export const latestSourcePerProvider = (items: Source[]) => [...new Map(items.ma
 export type ToolCategory = "Arquivos" | "Documentação" | "Projetos";
 type RemoteFolder = CatalogFolder;
 export type ScopeCatalog = { folders: RemoteFolder[]; root_files: { available: boolean; label: string }; all_accessible: { available: boolean; label: string } };
-export type SavedQuery = { id: string; workspace_folder_id: string; name: string; query: string };
 export type Evidence = { /** Espaços do chamador que concedem o arquivo (T-E2); ausente ⇒ sem selo. */ spaces?: { id: string; name: string }[]; document_id: string; document_name: string; excerpt: string; page_number: number | null; source_url: string | null; source_provider?: string | null };
 /** Resultado de POST /organizations/{id}/search (busca no conteúdo indexado). `url` é o link do provedor, não do visualizador. */
 export type ContentSearchHit = { document_id: string; title: string; url: string | null; snippet: string; page_number: number | null; score: number; source_provider: string | null; spaces: { id: string; name: string }[] };

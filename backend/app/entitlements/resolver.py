@@ -17,6 +17,7 @@ from app.core.config import Settings
 from app.entitlements.catalog import (
     FLAG_FIELDS,
     LIMIT_FIELDS,
+    RETIRED_FIELDS,
     TRIAL_PLAN,
     PlanDefinition,
     account_type_of,
@@ -47,13 +48,11 @@ class Entitlements:
     monthly_questions: int | None
     monthly_ocr_pages: int | None
     max_file_bytes: int | None
-    max_automations: int | None
     max_api_keys: int | None
     max_data_sources: int | None
     allowed_providers: tuple[str, ...] | None
     mcp_enabled: bool
     public_api_enabled: bool
-    webhooks_enabled: bool
     audit_log_retention_days: int | None
     audit_panel_enabled: bool
     sso_enabled: bool
@@ -76,9 +75,9 @@ class Entitlements:
         """Lean block for ``GET /organizations``: just what the UI needs to gate screens."""
         return {
             "can_have_members": self.can_have_members, "max_members": self.max_members, "max_spaces": self.max_spaces,
-            "max_automations": self.max_automations, "max_api_keys": self.max_api_keys,
+            "max_api_keys": self.max_api_keys,
             "max_data_sources": self.max_data_sources, "mcp_enabled": self.mcp_enabled,
-            "public_api_enabled": self.public_api_enabled, "webhooks_enabled": self.webhooks_enabled,
+            "public_api_enabled": self.public_api_enabled,
             "audit_panel_enabled": self.audit_panel_enabled, "sso_enabled": self.sso_enabled,
             "allowed_providers": list(self.allowed_providers) if self.allowed_providers is not None else None,
         }
@@ -110,10 +109,10 @@ def _from_plan(plan: PlanDefinition, *, organization_id: UUID | None, account_ty
         included_seats=plan.included_seats, max_spaces=plan.max_spaces, active_documents=plan.active_documents,
         monthly_processed_bytes=plan.monthly_processed_bytes, monthly_embedding_tokens=plan.monthly_embedding_tokens,
         monthly_questions=plan.monthly_questions, monthly_ocr_pages=plan.monthly_ocr_pages,
-        max_file_bytes=plan.max_file_bytes, max_automations=plan.max_automations, max_api_keys=plan.max_api_keys,
+        max_file_bytes=plan.max_file_bytes, max_api_keys=plan.max_api_keys,
         max_data_sources=plan.max_data_sources, allowed_providers=plan.allowed_providers,
         mcp_enabled=plan.mcp_enabled, public_api_enabled=plan.public_api_enabled,
-        webhooks_enabled=plan.webhooks_enabled, audit_log_retention_days=plan.audit_log_retention_days,
+        audit_log_retention_days=plan.audit_log_retention_days,
         audit_panel_enabled=plan.audit_panel_enabled, sso_enabled=plan.sso_enabled,
         api_rate_limit_per_minute=plan.api_rate_limit_per_minute,
         ask_rate_limit_per_minute=plan.ask_rate_limit_per_minute, **extra,
@@ -124,6 +123,8 @@ def validate_limits_override(override: dict | None) -> dict[str, object]:
     """Only known fields; ``"unlimited"`` (or null) means no cap. Raises ``ValueError`` otherwise."""
     clean: dict[str, object] = {}
     for key, value in (override or {}).items():
+        if key in RETIRED_FIELDS:
+            continue  # comps saved before the cut keep working; the retired key is simply ignored
         if key in LIMIT_FIELDS:
             if value in (UNLIMITED, None):
                 clean[key] = None

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ChevronRight, Folder as FolderIcon, Search } from "lucide-react";
-import { AutomationSourceIcon } from "./automation-folder-picker";
+import { SourceIcon } from "./source-icon";
 import type { NodeGrant, TreeFolder } from "./spaces-api";
 import { filterGroups, groupState, type CheckState, type FolderGroup } from "./spaces-folder-tree";
 import { ORPHAN_LABEL, nodeState, orphanGrants, scopeState, selectedFoldersLabel, selectionSize, toggleScope, type Chains, type NodeContext, type Selection } from "./spaces-node-selection";
@@ -96,7 +96,7 @@ export function SpaceFolderTree({ groups, selection, onChange, nodes, grants = [
             </button>
             <label className="flex min-h-11 min-w-0 flex-1 items-center gap-3">
               {editable && <TriCheckbox state={state} label={`Selecionar todas as pastas de ${group.label}${group.account ? ` (${group.account})` : ""}`} onChange={() => toggleWholeGroup(group)} />}
-              <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-panel" aria-hidden="true"><AutomationSourceIcon node={{ name: group.label, source_provider: group.provider === "other" ? null : group.provider }} /></span>
+              <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-panel" aria-hidden="true"><SourceIcon node={{ name: group.label, source_provider: group.provider === "other" ? null : group.provider }} /></span>
               <span className="min-w-0"><b className="block truncate text-sm">{group.label}</b>{group.account && <span className="block truncate text-xs text-muted-foreground">{group.account}</span>}</span>
             </label>
             <span className="shrink-0 text-xs text-muted-foreground">{editable ? `${chosen} de ${group.folders.length}` : group.folders.length}</span>
