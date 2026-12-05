@@ -59,7 +59,7 @@ def test_member_can_run_an_incremental_sync(world, via) -> None:
     client, organization, node, workspace, _finish = world
     response = _incremental(client, organization, node, workspace, via=via)
     assert response.status_code == 202
-    history = client.get(f"/library/manual-syncs?organization_id={organization}").json()["items"][0]
+    history = client.get(f"/library/sync-history?organization_id={organization}").json()["items"][0]
     assert history["mode"] == "incremental"
 
 
@@ -67,7 +67,7 @@ def test_member_can_run_an_incremental_sync(world, via) -> None:
 def test_member_cannot_run_a_complete_resync(world, via) -> None:
     client, organization, node, workspace, _finish = world
     assert _complete(client, organization, node, workspace, via=via).status_code == 403
-    assert client.get(f"/library/manual-syncs?organization_id={organization}").json()["items"] == []
+    assert client.get(f"/library/sync-history?organization_id={organization}").json()["items"] == []
 
 
 @pytest.mark.parametrize("via", ["node", "workspace"])
@@ -77,7 +77,7 @@ def test_admin_can_run_both(world, via) -> None:
     assert _incremental(client, organization, node, workspace, via=via).status_code == 202
     finish()
     assert _complete(client, organization, node, workspace, via=via).status_code == 202
-    modes = [item["mode"] for item in client.get(f"/library/manual-syncs?organization_id={organization}").json()["items"]]
+    modes = [item["mode"] for item in client.get(f"/library/sync-history?organization_id={organization}").json()["items"]]
     assert sorted(modes) == ["full", "incremental"]
 
 

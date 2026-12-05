@@ -92,7 +92,7 @@ def test_organization_combines_tools_and_cites_actual_evidence(corpus):
 
 
 def test_answer_links_are_removed_but_document_references_keep_original_urls(corpus, monkeypatch):
-    client, _, _, organization_id, folders, provider = corpus
+    client, _, _, organization_id, _, provider = corpus
     generated = (
         "O prazo está no [escopo do projeto](https://drive.google.com/file/d/(briefing_(v2))) "
         "(google_drive: https://docs.google.com/document/d/abc/edit?usp=drivesdk) [1].\n"
@@ -109,10 +109,7 @@ def test_answer_links_are_removed_but_document_references_keep_original_urls(cor
 
     responses = [
         ask(client, organization_id, scope="organization"),
-        client.post(
-            f"/workspace-folders/{folders['google_drive']}/questions?organization_id={organization_id}",
-            json={"question": "When does the campaign launch?"},
-        ),
+        ask(client, organization_id, scope="selection", providers=["google_drive"], mentions=[]),
     ]
     for response in responses:
         assert response.status_code == 200
@@ -363,11 +360,10 @@ def test_queryable_syncing_space_still_marks_partial_coverage(corpus):
     assert provider.answers
 
 
-def test_folder_question_during_sync_marks_coverage(corpus):
+def test_single_provider_selection_during_sync_marks_coverage(corpus):
     client, factory, _, organization_id, folders, _ = corpus
     with factory.begin() as session:
         session.get(WorkspaceFolder, folders["notion"]).status = "syncing"
-    response = client.post(f"/workspace-folders/{folders['notion']}/questions?organization_id={organization_id}",
-                           json={"scope": "folder", "question": "What is the approved campaign scope?"})
+    response = ask(client, organization_id, scope="selection", providers=["notion"], mentions=[])
     assert response.status_code == 200
     assert response.json()["coverage"] == {"total_folders": 1, "eligible_folders": 1, "pending_folders": 1, "partial": True}
