@@ -13,6 +13,7 @@ import pytest
 from app.api import ingestion
 from app.audit_usage.models import UsageRecord
 from app.audit_usage.service import monthly_limits
+from app.core.logging import provider_call_count
 from app.entitlements.errors import EntitlementError
 from app.knowledge.models import Conversation, ConversationMessage
 from app.knowledge.questions import QuestionService
@@ -184,7 +185,22 @@ def test_the_end_of_the_question_is_logged(corpus, caplog, monkeypatch, fail_at,
     application = logging.getLogger("document_intelligence")
     monkeypatch.setattr(application, "propagate", False)
     monkeypatch.setattr(application, "handlers", [*application.handlers, caplog.handler])
-    client.app.state.semantic_provider = RecordingProvider(fail_at=fail_at)
+    provider = client.app.state.semantic_provider = RecordingProvider(fail_at=fail_at)
+    embed = provider.embed
+
+    def stream_opened() -> list:
+        return [item for item in caplog.records if getattr(item, "event", None) == "request_complete"
+                and item.path.endswith("/questions/stream")]
+
+    def counted(*, texts):
+        # Count like a real provider, and only after the stream opened, so request_complete saw none.
+        deadline = time.monotonic() + 5
+        while not stream_opened() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        provider_call_count(increment=True)
+        return embed(texts=texts)
+
+    monkeypatch.setattr(provider, "embed", counted)
     with caplog.at_level(logging.INFO):
         client.post(
             f"/organizations/{organization_id}/questions/stream",
@@ -192,12 +208,11 @@ def test_the_end_of_the_question_is_logged(corpus, caplog, monkeypatch, fail_at,
             headers={"x-request-id": "stream-log-test"},
         )
     [record] = [item for item in caplog.records if getattr(item, "event", None) == "question_stream_complete"]
-    [opened] = [item for item in caplog.records if getattr(item, "event", None) == "request_complete"
-                and item.path.endswith("/questions/stream")]
+    [opened] = stream_opened()
     assert (record.request_id, record.status) == ("stream-log-test", status)
     assert record.elapsed_ms >= 0
     # The trace is shared with the worker thread: the calls made there are counted.
-    assert record.provider_call_count >= opened.provider_call_count
+    assert record.provider_call_count == len(provider.embeds) == 1 > opened.provider_call_count == 0
 
 
 def test_a_full_stream_pool_is_a_plain_503_and_slots_are_returned(corpus, monkeypatch):  # noqa: F811
