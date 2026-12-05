@@ -371,7 +371,7 @@ function ConversationLibraryWorkspace({ company, setError, setNotice }: { compan
 
 function PendingAnswer({ providers, phase }: { providers?: string[]; phase: string | null }) {
   return <div className="answer-pending" aria-busy="true">
-    <div className="answer-thinking"><TypingIndicator label="Pensando na sua resposta…" /><span aria-hidden={phase ? undefined : true}>{phase ?? "Pensando na sua resposta…"}</span></div>
+    <div className="answer-thinking"><TypingIndicator label={phase ?? "Pensando na sua resposta…"} /><span aria-hidden="true">{phase ?? "Pensando na sua resposta…"}</span></div>
     <LoadingBlock label="Preparando a resposta e consultando documentos…" className="answer-pending-skeleton"><SkeletonText lines={3} /><div className="answer-sources-loading"><SkeletonLine width="4rem" /><SkeletonList rows={Math.min(Math.max(providers?.length ?? 0, 1), 3)} /></div></LoadingBlock>
   </div>;
 }

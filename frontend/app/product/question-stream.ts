@@ -61,8 +61,16 @@ export async function askWithPhases<T>({ fetch: send, url, body, onPhase, fallba
   } catch {
     return fallback();
   }
-  // No such route (older API) or a proxy failure: nothing was accepted.
-  if (response.status === 404 || response.status === 405 || response.status >= 500) return fallback();
+  // A proxy or server failure: nothing was accepted.
+  if (response.status >= 500) return fallback();
+  if (response.status === 404 || response.status === 405) {
+    // No such route (older API) answers without JSON or with the framework's default detail;
+    // any other detail is the route's own refusal, which the plain request would only repeat.
+    const data = await response.json().catch(() => null) as { detail?: unknown } | null;
+    const detail = data?.detail;
+    if (typeof detail !== "string" || detail === "Not Found" || detail === "Method Not Allowed") return fallback();
+    throw toError(response.status, data);
+  }
   if (!response.ok) throw toError(response.status, await response.json().catch(() => null));
   if (!response.headers.get("content-type")?.startsWith("text/event-stream") || !response.body) return fallback();
 

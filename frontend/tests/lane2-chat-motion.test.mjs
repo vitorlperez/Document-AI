@@ -5,7 +5,8 @@ const read = (path) => readFileSync(new URL(`../app/${path}`, import.meta.url), 
 test('a espera da resposta reserva mensagem e fontes, sem depender de streaming do backend', () => {
   const chat = read('product/chat-workspace.tsx');
   assert.match(chat, /message\.pending \? <PendingAnswer/);
-  assert.match(chat, /<TypingIndicator label="Pensando na sua resposta…"/);
+  assert.match(chat, /<TypingIndicator label={phase \?\? "Pensando na sua resposta…"}/);
+  assert.match(chat, /<span aria-hidden="true">{phase \?\? "Pensando na sua resposta…"}/);
   assert.match(chat, /<SkeletonList rows=/);
   assert.match(chat, /useAnswerReveal\(fullText, animate/);
 });

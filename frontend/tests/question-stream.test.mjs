@@ -47,8 +47,9 @@ test("reports phases in order and returns the answer, even with a character spli
 
 for (const [name, send] of [
   ["fetch throws", () => { throw new TypeError("offline"); }],
-  ["404", () => json(404, {})],
-  ["405", () => json(405, {})],
+  ["404 of a missing route", () => json(404, { detail: "Not Found" })],
+  ["405 of a missing route", () => json(405, { detail: "Method Not Allowed" })],
+  ["404 that is not JSON", () => new Response("<html>404</html>", { status: 404, headers: { "content-type": "text/html" } })],
   ["502", () => json(502, {})],
   ["not an event stream", () => json(200, {})],
 ]) {
@@ -66,6 +67,12 @@ for (const status of [401, 402, 403, 422, 429]) {
     assert.equal(seen.fallbacks, 0);
   });
 }
+
+test("a 404 from the API itself is the error, without a second request", async () => {
+  const { seen, promise } = run(() => json(404, { detail: "space not found" }));
+  await assert.rejects(promise, (error) => error.status === 404 && error.message === "space not found");
+  assert.equal(seen.fallbacks, 0);
+});
 
 test("an error event becomes the same error as the plain route, without resending", async () => {
   const { seen, promise } = run(() => sse('event: error\ndata: {"status":429,"detail":"limite","code":"usage_limit"}\n\n'));
