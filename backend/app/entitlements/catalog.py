@@ -53,6 +53,8 @@ class PlanDefinition:
     api_rate_limit_per_minute: int | None = 60
     ask_rate_limit_per_minute: int | None = 5
     read_only: bool = False
+    # Teto de usuários ativos da INSTÂNCIA (licença enterprise, T11); None == sem teto. Distinto de max_seats (por org).
+    max_active_users: int | None = None
     # list prices (cents BRL); ``extra_seat_*`` only for business plans
     price_month_cents: int | None = None
     price_year_cents: int | None = None
@@ -147,11 +149,24 @@ def community_plan(settings: Settings) -> PlanDefinition:
     )
 
 
+def enterprise_plan(settings: Settings, claims) -> PlanDefinition:
+    """Self-host com licença válida ou em carência (T11): community + teto de usuários ativos da instância
+    (``claims.max_active_users``) + flags pelas ``features`` da licença. ``claims`` é ``ee.license.token.LicenseClaims``."""
+    features = set(claims.features)
+    return replace(
+        community_plan(settings), plan_key="enterprise", title="Enterprise",
+        max_active_users=claims.max_active_users,
+        sso_enabled="sso" in features, audit_panel_enabled="audit_panel" in features,
+    )
+
+
 def plan_for(plan_key: str, settings: Settings) -> PlanDefinition:
     if plan_key == "legacy":
         return legacy_plan(settings)
     if plan_key == "community":
         return community_plan(settings)
+    if plan_key == "enterprise":  # só nasce da licença (resolve_entitlement); sem claims não há plano
+        raise KeyError("plan enterprise requires license claims")
     try:
         return _STATIC[plan_key]
     except KeyError as error:
@@ -172,8 +187,8 @@ def account_type_of(plan_key: str) -> str:
 
 def default_upgrade_target(current_plan_key: str, account_type: str) -> str | None:
     """Where an error should point the user: the next sensible plan, if any."""
-    if current_plan_key == "community":
-        return None  # self-host has no upgrade path
+    if current_plan_key in {"community", "enterprise"}:
+        return None  # self-host has no upgrade path (the cloud catalog does not apply)
     ladder = {"personal_trial": "personal_basic", "personal_basic": "personal_pro", "personal_pro": "business_team",
               "business_trial": "business_team", "business_team": "business_scale", "expired": None}
     if account_type == PERSONAL and current_plan_key not in ladder:

@@ -136,7 +136,7 @@ class OrganizationService:
             if target is None:
                 raise SelfHostGateClosed("self-host instance is invitation-only")
             require_self_host_gate(self.session, target, gate_settings)
-        entitlement_guards.require_seat_available(self.session, scope.organization_id)
+        entitlement_guards.require_seat_available(self.session, scope.organization_id, user_id=user_id)
         membership = Membership(organization_id=scope.organization_id, user_id=user_id, role=role, is_active=True)
         self.session.add(membership)
         try:
@@ -287,7 +287,7 @@ class OrganizationService:
         )
         if invitation is None or invitation.email != _canonical_email(user.email):
             raise InvitationInvalid("invitation is invalid")
-        entitlement_guards.require_seat_available(self.session, invitation.organization_id)
+        entitlement_guards.require_seat_available(self.session, invitation.organization_id, user_id=user.id)
         membership = Membership(
             organization_id=invitation.organization_id,
             user_id=user.id,
