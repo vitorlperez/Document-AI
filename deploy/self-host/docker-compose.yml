@@ -21,7 +21,7 @@ x-backend-environment: &backend_environment
   DATABASE_URL: postgresql+psycopg://arquivio:${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env (openssl rand -hex 24)}@postgres:5432/arquivio
   REDIS_URL: redis://redis:6379/0
   BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:?Defina BOOTSTRAP_ADMIN_EMAIL no .env (e-mail do primeiro administrador)}
-  PUBLIC_APP_URL: ${PUBLIC_APP_URL:?Defina PUBLIC_APP_URL no .env (URL pública, ex.: https://arquivio.example.com)}
+  PUBLIC_APP_URL: ${PUBLIC_APP_URL:?Defina PUBLIC_APP_URL no .env (URL pública, ex. https://arquivio.example.com)}
   AUTH_PROXY_SECRET: ${AUTH_PROXY_SECRET:?Defina AUTH_PROXY_SECRET no .env (openssl rand -hex 32)}
   # Só vale o segredo HMAC + o peer na rede privada do compose (o frontend). Restrinja se quiser.
   AUTH_TRUSTED_PROXY_CIDRS: ${AUTH_TRUSTED_PROXY_CIDRS:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
