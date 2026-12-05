@@ -76,11 +76,12 @@ def test_embedding_stage_is_visible_without_committing_pending_documents(engine,
         job_id, org_id, user_id = job.id, org.id, user.id
     documents = [doc(str(i), text=f'Content {i}') for i in range(26)]
     provider = SimpleNamespace(discover=lambda **kwargs: documents, folders=lambda **kwargs: [])
-    monkeypatch.setattr(tasks, 'get_settings', lambda: SimpleNamespace(openai_api_key=None, active_document_limit=500))
+    monkeypatch.setattr(tasks, 'get_settings', lambda: SimpleNamespace(
+        openai_api_key=None, openai_base_url='https://api.openai.com', active_document_limit=500))
     monkeypatch.setattr(tasks, 'build_engine', lambda _: engine)
     monkeypatch.setattr(tasks, 'build_session_factory', lambda _: factory)
     monkeypatch.setattr(tasks, 'IntegrationRegistry', lambda _: SimpleNamespace(get=lambda *a, **kw: provider))
-    monkeypatch.setattr(tasks, 'OpenAIQuestionProvider', lambda _: SimpleNamespace(
+    monkeypatch.setattr(tasks, 'OpenAIQuestionProvider', lambda _, **kwargs: SimpleNamespace(
         embed=lambda *, texts: [[1.0] * 1536 for _ in texts]))
     original = EmbeddingService.embed_workspace
     observations = []

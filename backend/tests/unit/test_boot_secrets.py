@@ -1,5 +1,9 @@
 """Segredo só no boot do componente que o usa; Worker e MCP usam o OPENAI_BASE_URL do Settings."""
 
+import sys
+from importlib.util import find_spec
+from types import SimpleNamespace
+
 import pytest
 from celery import signals
 from cryptography.fernet import Fernet
@@ -10,6 +14,8 @@ from app.mcp_server import asgi
 
 DB = "postgresql+psycopg://test_user:not-a-secret@localhost:5432/test_db"
 MISSING = "GOOGLE_SA_KEY_ENCRYPTION_KEY is required when robot Drive is enabled"
+# create_app builds the auth gateway: local auth keeps these tests runnable without the cloud SDKs (CI core job).
+LOCAL_AUTH = {"auth_provider": "local", "secret_key": "test-only-not-a-secret-0123456789abcdef"}
 
 
 @pytest.fixture(autouse=True)
@@ -28,6 +34,10 @@ def _create_app(monkeypatch, settings):
     with monkeypatch.context() as patch:
         patch.setenv("DATABASE_URL", DB)
         patch.setenv("GOOGLE_DRIVE_SA_ENABLED", "false")
+        if find_spec("workos") is None:
+            # That module-level app may use cached workos settings; stub the gateway for this import only.
+            patch.setitem(sys.modules, "app.identity.workos_gateway",
+                          SimpleNamespace(WorkOSAuthKitGateway=lambda **kwargs: None))
         from app.main import create_app
     return create_app(settings)
 
@@ -39,7 +49,7 @@ def test_cloud_settings_loads_without_the_sa_key():
 
 def test_api_boot_requires_the_sa_key(monkeypatch):
     with pytest.raises(ValueError, match=MISSING):
-        _create_app(monkeypatch, make())
+        _create_app(monkeypatch, make(**LOCAL_AUTH))
 
 
 @pytest.mark.parametrize("overrides", [
@@ -47,7 +57,7 @@ def test_api_boot_requires_the_sa_key(monkeypatch):
     {"google_sa_key_encryption_key": Fernet.generate_key().decode()},
 ])
 def test_api_boots_when_robots_are_off_or_the_key_is_set(monkeypatch, overrides):
-    assert _create_app(monkeypatch, make(**overrides)).state.settings.deployment_mode == "cloud"
+    assert _create_app(monkeypatch, make(**LOCAL_AUTH, **overrides)).state.settings.deployment_mode == "cloud"
 
 
 def test_worker_boot_stops_without_the_sa_key(monkeypatch):
