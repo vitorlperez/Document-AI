@@ -108,7 +108,7 @@ def test_impact_counts_documents_that_leave_the_persons_reach(world_api):
     as_user(client, gateway, "eva")
     impact = client.get(base(world, f"/{world.spaces['rh']}/members/{world.users['bruno']}/impact")).json()
     assert impact["documents_lost"] == 1  # the RH document; Geral stays reachable
-    assert all(isinstance(impact[key], int) and impact[key] >= 0
-               for key in ("conversations_hidden", "automations_paused", "followed_queries_cleared"))
+    assert isinstance(impact["conversations_hidden"], int) and impact["conversations_hidden"] >= 0
+    assert not {"automations_paused", "followed_queries_cleared"} & impact.keys()
     carla = client.get(base(world, f"/{world.spaces['rh']}/members/{world.users['carla']}/impact")).json()
     assert carla["documents_lost"] == 1

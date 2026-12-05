@@ -10,7 +10,7 @@ from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.audit_usage.models import AuditLog, SavedQuery
+from app.audit_usage.models import AuditLog
 from app.audit_usage.service import UsageLimitExceeded, UsageService, effective_active_documents
 from app.core.access_errors import SyncAccessDenied
 from app.core.scoping import OrganizationScope
@@ -361,12 +361,6 @@ class IngestionService:
             delete(Document).where(
                 Document.organization_id == scope.organization_id,
                 Document.workspace_folder_id == folder.id,
-            )
-        )
-        self.session.execute(
-            delete(SavedQuery).where(
-                SavedQuery.organization_id == scope.organization_id,
-                SavedQuery.workspace_folder_id == folder.id,
             )
         )
         self.session.execute(

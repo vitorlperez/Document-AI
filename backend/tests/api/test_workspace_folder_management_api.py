@@ -9,7 +9,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app.audit_usage.models import AuditLog, SavedQuery
+from app.audit_usage.models import AuditLog
 from app.core.config import Settings
 from app.core.models import Base
 from app.identity.auth import AuthenticationUnavailable, VerifiedIdentity
@@ -144,14 +144,6 @@ def seed_folder(
                     embedding=[1.0, 0.0],
                     embedding_model="test",
                 ),
-                SavedQuery(
-                    organization_id=organization_id,
-                    workspace_folder_id=folder.id,
-                    user_id=user.id,
-                    name="Local query",
-                    query="What is local?",
-                    filters={},
-                ),
                 WorkspaceFolderSelection(
                     workspace_folder_id=folder.id,
                     kind="folder",
@@ -192,7 +184,6 @@ def test_delete_folder_removes_its_local_graph_and_preserves_source_and_other_sc
         assert session.get(WorkspaceFolder, removed_folder_id) is None
         assert session.get(Document, removed_document_id) is None
         assert session.query(DocumentChunk).filter_by(workspace_folder_id=removed_folder_id).count() == 0
-        assert session.query(SavedQuery).filter_by(workspace_folder_id=removed_folder_id).count() == 0
         assert session.query(WorkspaceFolderSelection).filter_by(workspace_folder_id=removed_folder_id).count() == 0
         assert session.query(ProcessingJob).filter_by(workspace_folder_id=removed_folder_id).count() == 0
         assert session.get(DataSource, source_id) is not None

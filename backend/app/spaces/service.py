@@ -220,7 +220,6 @@ class SpaceService:
         self.session.flush()
         self._audit(scope, actor_user_id, "member_removed", "space", space.id)
         self._audit(scope, actor_user_id, "member_removed", "user", user_id)
-        self._apply_lost_access(scope.organization_id, [user_id])
         return member
 
     def set_member_role(
@@ -238,15 +237,6 @@ class SpaceService:
         self.session.flush()
         self._audit(scope, actor_user_id, "member_role_changed", "space", space.id)
         return member
-
-    def _apply_lost_access(self, organization_id: UUID, user_ids: Sequence[UUID], lost: set[UUID] | None = None) -> None:
-        """Make the loss effective now: pause what the people can no longer run and unfollow stale queries."""
-        from app.automations.space_access import pause_automations_for_lost_access
-        from app.notifications.followed import clear_followed_state_for_lost_access
-
-        for user_id in user_ids:
-            pause_automations_for_lost_access(self.session, organization_id, user_id, lost)
-            clear_followed_state_for_lost_access(self.session, organization_id, user_id)
 
     def _keep_one_manager(self, space_id: UUID, member: SpaceMember) -> None:
         """A Space always keeps a manager: the last one can be neither removed nor demoted."""
@@ -315,8 +305,6 @@ class SpaceService:
         self.session.flush()
         self._audit(scope, actor_user_id, "folder_revoked", "space", space.id)
         self._audit(scope, actor_user_id, "folder_revoked", "workspace_folder", workspace_folder_id)
-        self._apply_lost_access(scope.organization_id, list(self.session.scalars(select(SpaceMember.user_id).where(
-            SpaceMember.space_id == space.id, SpaceMember.removed_at.is_(None)))), {workspace_folder_id})
         return grant
 
     def apply_folder_changes(
@@ -416,9 +404,6 @@ class SpaceService:
         self._audit(scope, actor_user_id, "node_revoked", "space", space.id)
         if node_id is not None:  # an orphan grant has no catalog node to name
             self._audit(scope, actor_user_id, "node_revoked", "library_node", node_id)
-        # A folder grant is not a scope id: recheck every automation/followed query of the members (lost=None).
-        self._apply_lost_access(scope.organization_id, list(self.session.scalars(select(SpaceMember.user_id).where(
-            SpaceMember.space_id == space.id, SpaceMember.removed_at.is_(None)))), None)
 
     def revoke_node_grant(
         self, scope: OrganizationScope, actor_user_id: UUID, space_id: UUID, grant_id: UUID
@@ -524,7 +509,7 @@ class SpaceService:
     ) -> dict[str, int]:
         """What removing ``user_id`` from the Space would cost them, considering their other Spaces. Read-only.
 
-        Derived-content counters (conversations, automations, followed queries) are filled by T-H6."""
+        The derived-content counter (conversations) comes from ``derived_impact``."""
         space = self._manageable(scope, actor_user_id, space_id)
         if self._my_space_role(space.id, user_id) is None:
             raise SpaceNotFound("member not found")
