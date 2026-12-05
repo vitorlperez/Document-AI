@@ -7,3 +7,5 @@ tests
 .env
 .env.*
 *.log
+# ferramenta de assinatura do fornecedor: nao vai a imagem
+ee/scripts
