@@ -253,17 +253,33 @@ def test_self_host_project_and_legacy_override_respect_community(session) -> Non
     assert (fresh.plan_key, fresh.entitlement_source) == ("community", "community")
 
 
-def test_self_host_invites_beyond_fifteen_do_not_hit_seat_limit(session) -> None:
+def test_self_host_invites_beyond_cloud_seat_limit_do_not_hit_seat_limit(session) -> None:
+    from app.entitlements.errors import EntitlementError
     from app.entitlements.service import require_can_invite, require_seat_available
 
     inviter = make_user(session)
-    org = make_org(session, account_type="business")
-    for n in range(20):
-        session.add(_invite(org, inviter, n))
+    # same shape that the cloud blocks (business_team, seats=5, more than 5 invites)
+    cloud = make_org(session, account_type="business", plan_key="business_team", entitlement_source="subscription")
+    selfhost = make_org(session, account_type="business", plan_key="business_team", entitlement_source="subscription")
+    for offset, org in ((0, cloud), (100, selfhost)):  # token_hash is unique across orgs
+        session.add(sub(org, seats=5, external_subscription_id=f"sub_{offset}"))
+        for n in range(8):
+            session.add(_invite(org, inviter, offset + n))
     session.flush()
-    entitlements_for(session, org.id, SELF_HOST)  # per-session cache: guards read it back without global settings
-    assert require_can_invite(session, org.id).source == "community"
-    assert require_seat_available(session, org.id).source == "community"
+    entitlements_for(session, cloud.id, SETTINGS)  # per-session cache: guards read it back without global settings
+    entitlements_for(session, selfhost.id, SELF_HOST)
+    with pytest.raises(EntitlementError) as error:
+        require_can_invite(session, cloud.id)
+    assert error.value.code == "seat_limit"
+    assert require_can_invite(session, selfhost.id).source == "community"
+    assert require_seat_available(session, selfhost.id).source == "community"
+
+
+def test_community_has_no_upgrade_target() -> None:
+    from app.entitlements.catalog import default_upgrade_target
+
+    assert default_upgrade_target("community", "personal") is None
+    assert default_upgrade_target("community", "business") is None
 
 
 def test_cloud_seat_limit_is_unchanged(session) -> None:

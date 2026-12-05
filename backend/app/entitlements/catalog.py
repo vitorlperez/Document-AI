@@ -171,6 +171,8 @@ def account_type_of(plan_key: str) -> str:
 
 def default_upgrade_target(current_plan_key: str, account_type: str) -> str | None:
     """Where an error should point the user: the next sensible plan, if any."""
+    if current_plan_key == "community":
+        return None  # self-host has no upgrade path
     ladder = {"personal_trial": "personal_basic", "personal_basic": "personal_pro", "personal_pro": "business_team",
               "business_trial": "business_team", "business_team": "business_scale", "expired": None}
     if account_type == PERSONAL and current_plan_key not in ladder:
