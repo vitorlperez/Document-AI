@@ -24,7 +24,7 @@ def edition(request: Request) -> EditionInfo:
     return EditionInfo(
         mode=settings.deployment_mode,
         auth_provider=settings.auth_provider,
-        billing_enabled=settings.billing_provider.strip().lower() not in {"", "none"},
+        billing_enabled=bool(request.app.state.billing_provider.configured),  # same source as /plans billing_configured
         signup="invite_only" if settings.deployment_mode == "self_host" else "open",
         ee_features=[],
     )

@@ -216,7 +216,7 @@ def test_self_host_org_created_long_ago_is_never_read_only(session) -> None:
 def test_self_host_community_shape(session) -> None:
     ent = resolve_entitlement(session, make_org(session, account_type="personal"), NOW, SELF_HOST)
     assert ent.can_have_members and ent.max_members is None and ent.max_spaces is None
-    assert ent.sso_enabled is False
+    assert ent.sso_enabled is False and ent.audit_panel_enabled is False
     assert not ent.provider_allowed("sharepoint")
     assert ent.provider_allowed("google_drive") and ent.provider_allowed("notion")
     plan = plan_for("community", SELF_HOST)

@@ -138,11 +138,12 @@ COMMUNITY_PROVIDERS = ("google_drive", "google_drive_sa", "notion", "onedrive", 
 
 def community_plan(settings: Settings) -> PlanDefinition:
     """``DEPLOYMENT_MODE=self_host``: the instance operator is the only limit. No trial, no read-only, no seat ceiling
-    (``max_seats``/``max_members`` ``None`` == unlimited), no SSO and no SharePoint. Volume limits keep the operator's
+    (``max_seats``/``max_members`` ``None`` == unlimited), no SSO, no audit panel (ADR-0024) and no SharePoint. Volume limits keep the operator's
     ``Settings`` numbers (as ``legacy`` does); structural counts (spaces, automations, keys, sources) are uncapped."""
     return replace(
         legacy_plan(settings), plan_key="community", title="Community", max_automations=None,
-        allowed_providers=COMMUNITY_PROVIDERS, sso_enabled=False, read_only=False, sellable=False,
+        allowed_providers=COMMUNITY_PROVIDERS, sso_enabled=False, audit_panel_enabled=False, read_only=False,
+        sellable=False,
     )
 
 

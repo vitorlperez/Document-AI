@@ -33,6 +33,12 @@ def test_cloud_with_stripe_reports_billing_enabled(monkeypatch):
     assert body["billing_enabled"] is True
 
 
+def test_unknown_billing_provider_reports_billing_disabled(monkeypatch):
+    # build_provider only enables "stripe"; anything else is NoBillingProvider, matching /plans billing_configured
+    body = _client(monkeypatch, billing_provider="paddle").get("/meta/edition").json()
+    assert body["billing_enabled"] is False
+
+
 def test_self_host_local_is_invite_only_without_billing(monkeypatch):
     client = _client(monkeypatch, deployment_mode="self_host", auth_provider="local", secret_key=SECRET_KEY,
                      bootstrap_admin_email="first@example.com")
