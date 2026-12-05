@@ -151,7 +151,7 @@ Duas opções — peça ao pane-687 qual ele prefere:
 
 | Variável | Onde | Status | Valor / observação |
 |---|---|---|---|
-| `GOOGLE_DRIVE_SA_ENABLED` | API, Worker, Beat | confirmado em `config.py`/`.env.example` | `false` por padrão; `true` liga o modo. Ligue por último |
+| `GOOGLE_DRIVE_SA_ENABLED` | API, Worker, Beat, **MCP** | confirmado em `config.py` (`drive_sa_enabled_default`) | Sem a variável: cloud liga, self_host desliga; explícito vence. Ligue por último. **Pré-condição de release:** antes do merge na main (autodeploy), todo serviço Railway que carrega Settings (API, Worker, Beat, MCP) tem `GOOGLE_SA_KEY_ENCRYPTION_KEY` ou `GOOGLE_DRIVE_SA_ENABLED=false` explícito; sem isso o processo não sobe |
 | `NEXT_PUBLIC_DRIVE_SHARE_ENABLED` | **Frontend** | confirmado (`frontend/app/product/drive-share-flag.ts`) | `1` liga a tela. **É variável de build**: depois de mudar, o Railway precisa **rebuildar** o Frontend (Deployments → Redeploy) — só reiniciar não basta |
 | `GOOGLE_SA_KEY_ENCRYPTION_KEY` | API, Worker, Beat | confirmado | Fernet **própria**. Obrigatória se a flag estiver `true` (o app não sobe sem ela). Gere uma nova; nunca reutilize |
 | `GOOGLE_SA_KEY_ENCRYPTION_PREVIOUS_KEYS` | API, Worker, Beat | confirmado | Vazia, até trocar a chave |
@@ -178,7 +178,7 @@ As migrações novas são `20261014_0032_drive_service_accounts.py` e `20261014_
 
 ### 3.4 Como desligar rápido (se algo der errado)
 
-1. Serviço **Backend/API** → Variables → `GOOGLE_DRIVE_SA_ENABLED` = `false`; repita no **Worker** e no **Beat** → **Deploy**.
+1. Serviço **Backend/API** → Variables → `GOOGLE_DRIVE_SA_ENABLED` = `false`; repita no **Worker**, no **Beat** e no **MCP** → **Deploy**.
 2. Para sumir a tela: Frontend → `NEXT_PUBLIC_DRIVE_SHARE_ENABLED` vazio → rebuild.
 3. Em caso de bug de código: serviço → aba **Deployments** → no deploy anterior bom, ⋮ → **Redeploy / Rollback**.
 4. O banco **não é desfeito** por rollback de código; só por restauração de backup.

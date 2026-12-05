@@ -48,3 +48,15 @@ def test_dockerfile_copia_ee_antes_do_ultimo_uv_sync():
     syncs = [i for i, ln in enumerate(lines) if re.search(r"\buv sync\b", ln)]
     assert copy_ee, "Dockerfile sem COPY ee ./ee"
     assert syncs and copy_ee[0] < syncs[-1]
+
+
+def test_packaging_declarado_nas_dependencias_de_runtime():
+    """kombu importa packaging sem declarar; sem isto a imagem (--no-dev) quebra o worker."""
+    data = tomllib.loads((BACKEND / "pyproject.toml").read_text())
+    names = {re.split(r"[\s<>=!~;\[]", dep, maxsplit=1)[0].lower() for dep in data["project"]["dependencies"]}
+    assert "packaging" in names
+
+
+def test_dockerfile_trava_import_do_transporte_redis_para_qualquer_extras():
+    lines = (BACKEND / "Dockerfile").read_text().splitlines()
+    assert 'RUN python -c "import kombu.transport.redis"' in [ln.strip() for ln in lines]
