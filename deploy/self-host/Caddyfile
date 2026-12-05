@@ -2,6 +2,13 @@
 # SITE_ADDRESS vazio é barrado no command do serviço proxy (docker-compose.yml); sem isso o Caddy cairia em :80 HTTP.
 # Atrás de CDN: ver docs/self-host/README.md (seção 3) para trusted_proxies + trusted_proxies_strict + {client_ip}.
 {$SITE_ADDRESS} {
+	# Fases da resposta no chat (SSE): repassar cada evento assim que chega.
+	@sse path /api/organizations/*/questions/stream
+	reverse_proxy @sse frontend:3000 {
+		flush_interval -1
+		header_up X-Real-IP {remote_host}
+		header_up -X-Forwarded-For
+	}
 	reverse_proxy frontend:3000 {
 		header_up X-Real-IP {remote_host}
 		header_up -X-Forwarded-For
