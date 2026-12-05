@@ -76,7 +76,7 @@ O projeto não treina um modelo próprio para incorporar cada arquivo. Atualizar
 - **Busca:** full-text do PostgreSQL e similaridade vetorial exata com pgvector.
 - **Processamento assíncrono:** Celery, Redis e Celery Beat.
 - **Identidade e comunicação:** WorkOS e Resend, atrás de adaptadores.
-- **IA:** adaptador HTTP próprio para OpenAI; TypeSafe/Jev para decisões tipadas e avaliação opcional.
+- **IA:** adaptador HTTP próprio para OpenAI; classificador de intenção pelo mesmo provedor.
 - **Execução local:** Docker Compose com banco, Redis, migrations, API, worker, Beat e frontend; perfis opcionais para MCP e OCR.
 
 Fontes: [README](../README.md), [dependências Python](../backend/pyproject.toml), [dependências frontend](../frontend/package.json), [scripts de execução](../frontend/scripts/run-framework.mjs), [Compose](../docker-compose.yml).
@@ -467,7 +467,6 @@ Mensagem + memória revalidada
     → execute: handler local da intenção
     → síntese / fallback conforme o handler
     → cite
-    → assess
     → persistência e entrega
 ```
 
@@ -491,13 +490,9 @@ Fonte: [AgentService](../backend/app/knowledge/agent.py), [fluxo documentado](ag
 
 `INTENT_SCHEMA` fecha as opções; `parse_intent()` valida a saída e `ALLOWED_TOOLS` restringe ferramentas por intenção. Um JSON bem formado ainda pode conter uma decisão ruim; por isso há validação de alvos e fallback.
 
-### 6.3. Jev e fallback LLM
+### 6.3. Classificador LLM e fallback
 
-O default de configuração de intenção é `jev`; com `TYPESAFE_API_KEY`, o adaptador consulta TypeSafe System One com `jev-1.13.0`.
-
-O Jev retorna escolhas e decisões tipadas, incluindo perguntas `choice` e `noul`. A aplicação combina os resultados com regras locais para intenção, alvos, ordinais e necessidade de histórico.
-
-Sem a chave, a factory usa o classificador LLM e registra o fallback. Em falha de Jev, o agente pode tentar o classificador do provedor **dentro do mesmo orçamento de intenção**, se ainda houver tempo; depois cai para busca de relevância.
+A intenção é decidida só pelo classificador LLM do provedor (`classify_intent`, modelo `AGENT_PLANNER_MODEL`), dentro do orçamento de intenção. Se ele falhar ou devolver saída inválida, o agente cai para busca de relevância.
 
 **Não confundir:** um score de decisão não é autorização nem garantia de grounding. O benchmark de decisor do Overclock presente em `specs/research` não é um benchmark do RAG do Arquivio.
 
@@ -514,7 +509,7 @@ Prioridade de resolução:
 
 IDs reais vêm do catálogo/requisição/histórico autorizado. O modelo não inventa um `organization_id` ou um UUID para ampliar acesso.
 
-O classificador OpenAI pode produzir uma pergunta autônoma; Jev combina referências e contexto por funções locais. Não descreva todos os caminhos como uma reescrita livre por LLM.
+O classificador OpenAI pode produzir uma pergunta autônoma a partir do histórico recente; a busca usa essa pergunta ou a pergunta crua.
 
 ### 6.5. Reautorização da memória
 
@@ -549,7 +544,6 @@ Esses limites protegem custo e latência, mas também limitam completude. Deadli
 - **`text-embedding-3-small`:** representação vetorial de trechos e consultas.
 - **`gpt-5-mini`:** resposta fundamentada e síntese padrão.
 - **`gpt-5-nano`:** classificador LLM padrão e resumos curtos de arquivos.
-- **`jev-1.13.0`:** decisões tipadas via TypeSafe; também avaliação externa opcional.
 
 **Leitura técnica do motivo:** tarefas de roteamento e resumo curto podem usar um caminho menor, enquanto síntese de evidências exige mais capacidade. Não há prova aqui de que esses modelos sejam os melhores atuais do mercado; são os modelos configurados neste projeto.
 
@@ -557,7 +551,7 @@ Parte das chamadas usa settings e parte usa constantes do provider. Uma troca de
 
 ### 7.2. Por que adaptador HTTP próprio?
 
-O provider usa `httpx` para `/v1/embeddings` e `/v1/responses`. A integração de decisões chama o endpoint System One da TypeSafe.
+O provider usa `httpx` para `/v1/embeddings` e `/v1/responses`.
 
 **Vantagem observada:** dependência pequena, payload explícito, controle de timeout, tratamento de 429, logs seguros e formatos de saída definidos.
 
@@ -582,26 +576,6 @@ Chamadas Responses usam `store:false`. Isso reduz persistência solicitada naque
 429 pode repetir o lote atual com `Retry-After` ou backoff exponencial com jitter; são até 4 retries além da tentativa inicial.
 
 **Por quê:** melhora throughput com concorrência limitada e evita duplicar a contabilização local a cada retry do mesmo lote. O custo real faturado pelo fornecedor ainda precisa ser reconciliado, sobretudo se uma chamada funcionou externamente e a transação local falhou depois.
-
-### 7.5. Avaliação depois das citações
-
-`assess` executa depois de `cite`.
-
-- **Checks locais:** integridade de citações e presença de conteúdo; rodam sem enviar dados externamente.
-- **Avaliação externa:** exige modo `shadow`/`enforce` **e** `external_enabled=true`.
-- **Padrão:** `mode=off`, `external_enabled=false`.
-- **Shadow:** registra qualidade sem trocar a resposta entregue.
-- **Enforce:** pode recusar, mas sua adoção precisa de calibração; não é o modo padrão.
-
-Rubricas externas: grounding, relevância e segurança, com limiares locais. Há estado máximo de 24.000 bytes e timeout configurado de 2 segundos, limitado a 5.
-
-**Por que shadow antes de enforce?** Um avaliador também erra. Recusar automaticamente uma resposta útil por falso negativo prejudica o produto. É preciso medir acurácia por classe, latência e custo.
-
-Check local `pass` declara `semantic_grounding=not_evaluated`. Essa é uma distinção importante e explícita no código.
-
-Fontes: [avaliação](../backend/app/knowledge/answer_assessment.py), [ADR-0018](../specs/adr/ADR-0018-answer-assessment-shadow.md).
-
-## 8. Conectores e integrações externas
 
 ### 8.1. Contrato comum, particularidades preservadas
 
@@ -722,7 +696,6 @@ Exportação CSV neutraliza prefixos interpretáveis como fórmulas. Abrir um ar
 - Respostas recebem pergunta e evidências selecionadas.
 - Classificação pode receber histórico limitado e contexto.
 - Resumos/temas recebem snapshots autorizados.
-- Assessment externo, quando opt-in, recebe pergunta, resposta e evidências/catálogo limitados.
 - OCR remoto depende de configuração específica.
 
 “Os arquivos originais continuam na fonte” não significa “nenhum conteúdo sai da infraestrutura”. Texto extraído e embeddings são dados que precisam de política de retenção, fornecedor e acesso adequada.
@@ -888,7 +861,7 @@ Fonte: [relatório de retrieval](../backend/scripts/reports/profile-retrieval.md
 
 ### 12.5. LLM-as-a-judge
 
-O avaliador offline pode atribuir scores de grounding, relevância e completude com OpenAI. O assessment TypeSafe é um caminho online opcional separado.
+Não há juiz LLM no repositório; a qualidade é medida pelos evals de intenção e de busca, com casos revisados.
 
 **Vantagem:** escala a triagem de respostas abertas.
 
@@ -943,7 +916,7 @@ O guia não executou testes nem avaliações com fornecedores reais; os resultad
 
 ### Modelo menor para intenção versus modelo maior para tudo
 
-**Escolha:** separar decisão de síntese, com Jev ou classificador menor.
+**Escolha:** separar decisão de síntese, com um classificador menor.
 
 **Motivo técnico:** custo e latência por tarefa. **Custo:** roteamento incorreto e fallback adicional. **Validar:** acurácia por intenção e erro de seleção, não só média global.
 
@@ -1021,9 +994,9 @@ O guia não executou testes nem avaliações com fornecedores reais; os resultad
 
 “Top-k responde relevância, não cardinalidade. Contar e listar usa o catálogo autorizado, com total e truncamento explícitos; buscar um fato usa evidências do conteúdo.”
 
-**14. O que o Jev faz?**
+**14. Qual modelo decide a intenção?**
 
-“Retorna decisões tipadas para classificar intenção e referências, com regras locais. Não gera o embedding nem é o gerador principal da resposta. Também pode avaliar qualidade depois das citações, mas esse uso é opt-in.”
+“Um classificador LLM pequeno, com schema fechado, que devolve intenção, alvo e consulta. Não gera o embedding nem é o gerador principal da resposta; se falha, o agente cai para busca de relevância.”
 
 **15. Como comparar prompts ou modelos?**
 
@@ -1178,8 +1151,7 @@ Use o formato **situação → decisão → resultado → limite → próximo pa
 6. **Observabilidade:** custo real por chamada e métricas consolidadas por intenção/tenant com privacidade.
 7. **Autorização em profundidade:** avaliar RLS e invariantes de relações sem transferir a decisão ao LLM.
 8. **Cache:** somente com chave que inclua tenant, usuário/permissão, seleção e versão do índice; invalidar em revogação.
-9. **Assessment:** calibrar antes de enforce, incluindo falsas recusas e documentos contraditórios.
-10. **Contratos frontend:** validar em runtime fronteiras críticas e alinhar documentação ao perfil real de execução.
+9. **Contratos frontend:** validar em runtime fronteiras críticas e alinhar documentação ao perfil real de execução.
 
 ## 17. O que não afirmar
 
@@ -1219,7 +1191,7 @@ Use o formato **situação → decisão → resultado → limite → próximo pa
 
 1. Leia seções 1–7.
 2. Abra `questions.py` e localize `_hybrid_score`, `ask` e `_select_diverse_evidence`.
-3. Abra `agent.py` e explique `classify`, `execute`, `cite`, `assess`.
+3. Abra `agent.py` e explique `classify`, `execute`, `cite`.
 4. Revise segurança, métricas e os quatro casos.
 5. Grave uma resposta curta para cada bloco de perguntas.
 
@@ -1279,8 +1251,6 @@ Os links são relativos a este arquivo. Prefira os símbolos indicados: linhas p
 - [retrieval.py](../backend/app/knowledge/retrieval.py): search/fetch sem geração.
 - [agent.py](../backend/app/knowledge/agent.py): `AgentService`, `LibraryToolExecutor`, factory de configuração e reautorização.
 - [intent.py](../backend/app/knowledge/intent.py): schema, intenções e ferramentas permitidas.
-- [jev.py](../backend/app/knowledge/jev.py): integração TypeSafe e consultas contextualizadas.
-- [answer_assessment.py](../backend/app/knowledge/answer_assessment.py): modos, thresholds e check local.
 - [models.py](../backend/app/knowledge/models.py): documentos, chunks, conversas e mensagens.
 - [fluxo do agente](agent-flow.md): documentação funcional; conferir eventuais defaults antigos.
 
@@ -1313,8 +1283,6 @@ Os links são relativos a este arquivo. Prefira os símbolos indicados: linhas p
 - [testes de embeddings](../backend/tests/unit/test_ingestion_embeddings.py).
 - [testes de sincronização progressiva](../backend/tests/unit/test_progressive_sync.py).
 - [testes de fluxo do agente](../backend/tests/unit/test_agent_flow.py).
-- [testes de integridade local](../backend/tests/unit/test_local_answer_quality.py).
-- [testes de assessment](../backend/tests/unit/test_answer_assessment.py).
 - [testes PostgreSQL/pgvector](../backend/tests/integration/test_pgvector_search.py).
 - [isolamento organizacional](../backend/tests/integration/test_organization_tenant_isolation.py).
 - [relatório do perfil](../backend/scripts/reports/profile-retrieval.md).

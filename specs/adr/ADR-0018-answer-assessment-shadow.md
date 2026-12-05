@@ -1,6 +1,8 @@
 # ADR-0018 - Avaliação de resposta em shadow
 
-Status: aprovado no pedido de 2026-10-07; implementação sujeita à validação independente.
+Status: Substituída: removida em 2026-12-05 (esteira remover-jev). Registro histórico; o texto abaixo descreve o que foi decidido em 2026-10-07.
+
+(Status original: aprovado no pedido de 2026-10-07; implementação sujeita à validação independente.)
 
 O fluxo AgentService tem uma etapa fixa assess após cite e antes de finish. Reutiliza o cliente HTTP TypeSafe System One existente, `jev-1.13.0`, sem SDK novo. A aplicação combina três probabilidades Noul (grounded, relevant, safe) com limiares locais versionados. Esses valores não comprovam autorização nem qualidade absoluta: autorização permanece nos serviços locais. Estado inclui só a pergunta atual, resposta, trechos citados e resultados das ferramentas já autorizadas; nunca busca documentos adicionais. Entradas são explicitamente tratadas como dados não confiáveis.
 

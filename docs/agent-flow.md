@@ -39,7 +39,7 @@ An unmentioned library listing reads the authorized local file catalog instead o
 `inventory_stats` counts catalog file identities, including files without indexed content; it does not
 count citations, chunks or unique names. `select_files_by_topic` assesses each readable candidate in
 batches of ten and returns only matches with a supporting quote verified against that file's text.
-The LLM and Jev classifiers both recognize these intents. Current mentions still override history.
+The LLM classifier recognizes these intents. Current mentions still override history.
 
 Counts and thematic selections revalidate historical references, their original inventory folders,
 providers, memberships and current document admission. Statistics carry all candidate references into
