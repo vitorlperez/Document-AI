@@ -4,6 +4,7 @@ from uuid import uuid4
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
+from app.core.config import Settings
 from app.knowledge.questions import _cosine_similarity
 from app.knowledge.similarity import PythonSimilarity, default_similarity
 
@@ -50,3 +51,9 @@ def test_question_computes_the_similarity_map_once():
         assert result.citations
         assert similarity.calls == 1
     engine.dispose()
+
+
+def test_pgvector_is_the_default_backend():
+    settings = Settings(_env_file=None, database_url="postgresql://user:password@localhost:5432/db")
+
+    assert settings.vector_backend == "pgvector"
