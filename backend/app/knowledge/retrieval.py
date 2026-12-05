@@ -91,6 +91,14 @@ class RetrievalService:
         if not terms or selection is None or not selection.all_folder_ids:
             return []
         limit = max(1, min(limit, MAX_SEARCH_LIMIT))
+        rows = self._lexical_chunks(scope, selection, access, terms, depth=limit * 5)
+        return self._to_hits(rows, terms, access, limit=limit)
+
+    def _lexical_chunks(
+        self, scope: OrganizationScope, selection: QuestionSelection, access: SpaceAccess, terms: list[str], *,
+        depth: int,
+    ) -> list[tuple]:
+        """Top ``depth`` chunks as ``(Document, DocumentChunk, rank, provider, source_id)``: rank desc, name, id, position."""
         filters = self._scoped(scope, selection, access)
         if self.session.bind is not None and self.session.bind.dialect.name == "postgresql":
             # v2 (config arquivio: unaccent + simple) with fallback to the old column while v2 is NULL (ADR-0025)
@@ -109,15 +117,18 @@ class RetrievalService:
         else:  # SQLite test path, same as search.py:74-80
             rank = func.length(DocumentChunk.text) * 0 + 1.0
             filters.append(or_(*(func.lower(DocumentChunk.search_text).contains(t) for t in terms)))
-        rows = self.session.execute(
+        return list(self.session.execute(
             select(Document, DocumentChunk, rank.label("score"), DataSource.provider, WorkspaceFolder.source_id)
             .join(DocumentChunk, DocumentChunk.document_id == Document.id)
             .join(WorkspaceFolder, WorkspaceFolder.id == Document.workspace_folder_id)
             .join(DataSource, DataSource.id == WorkspaceFolder.source_id)
             .where(*filters, DataSource.organization_id == scope.organization_id)
             .order_by(rank.desc(), Document.name, Document.id, DocumentChunk.position)
-            .limit(limit * 5)
-        ).all()
+            .limit(depth)
+        ).all())
+
+    def _to_hits(self, rows: list[tuple], terms: list[str], access: SpaceAccess, *, limit: int) -> list[SearchHit]:
+        """Collapse ranked chunk rows into at most ``limit`` hits (best chunk per file), with Space seals and snippet."""
         # One logical file = (source, external id): copies in several folders collapse into the best-ranked hit.
         best: dict[tuple[UUID, str], SearchHit] = {}
         for document, chunk, score, provider, source_id in rows:
