@@ -33,6 +33,12 @@ x-backend-environment: &backend_environment
   SMTP_USE_TLS: ${SMTP_USE_TLS:-true}
   INVITATION_FROM_EMAIL: ${INVITATION_FROM_EMAIL:?Defina INVITATION_FROM_EMAIL no .env (remetente dos e-mails)}
   OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  LLM_PROVIDER: ${LLM_PROVIDER:-openai}
+  OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+  LLM_ANSWER_MODEL: ${LLM_ANSWER_MODEL:-}
+  LLM_PLANNER_MODEL: ${LLM_PLANNER_MODEL:-}
   MAX_FILE_BYTES: ${MAX_FILE_BYTES:-104857600}
   # Robôs Drive (conta de serviço) são do modo hospedado.
   GOOGLE_DRIVE_SA_ENABLED: "false"
