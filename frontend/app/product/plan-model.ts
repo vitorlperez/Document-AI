@@ -2,8 +2,8 @@
 // Contrato: docs/contas-pessoal-empresa.md §14 e ADR-0022.
 
 export type AccountType = "personal" | "business";
-export type PlanKeyValue = "personal_trial" | "personal_basic" | "personal_pro" | "business_trial" | "business_team" | "business_scale" | "legacy" | "expired";
-export type EntitlementSource = "comp" | "subscription" | "trial" | "legacy" | "expired";
+export type PlanKeyValue = "personal_trial" | "personal_basic" | "personal_pro" | "business_trial" | "business_team" | "business_scale" | "legacy" | "expired" | "community";
+export type EntitlementSource = "comp" | "subscription" | "trial" | "legacy" | "expired" | "community";
 export type Entitlements = {
   can_have_members: boolean; max_members: number | null; max_spaces: number | null; max_automations: number | null; max_api_keys: number | null;
   max_data_sources: number | null; mcp_enabled: boolean; public_api_enabled: boolean; webhooks_enabled: boolean; audit_panel_enabled: boolean;
@@ -42,10 +42,10 @@ export const isPersonal = (plan: PlanBlock | null | undefined) => plan?.account_
 
 export const PLAN_TITLES: Record<string, string> = {
   personal_trial: "Pessoal — teste", personal_basic: "Pessoal Básico", personal_pro: "Pessoal Pro", business_trial: "Empresa — teste",
-  business_team: "Empresa Team", business_scale: "Empresa Scale", legacy: "Plano atual (legado)", expired: "Encerrado",
+  business_team: "Empresa Team", business_scale: "Empresa Scale", legacy: "Plano atual (legado)", expired: "Encerrado", community: "Community",
 };
 export const planTitle = (key: string | null | undefined) => (key && PLAN_TITLES[key]) || "Plano";
-export const sourceLabel = (source: EntitlementSource | undefined) => ({ comp: "Cortesia", subscription: "Assinatura", trial: "Teste grátis", legacy: "Conta anterior aos planos", expired: "Encerrado" } as Record<string, string>)[source ?? ""] ?? "—";
+export const sourceLabel = (source: EntitlementSource | undefined) => ({ comp: "Cortesia", subscription: "Assinatura", trial: "Teste grátis", legacy: "Conta anterior aos planos", expired: "Encerrado", community: "Edição Community" } as Record<string, string>)[source ?? ""] ?? "—";
 
 /** Dias inteiros (arredondados para cima) até `endsAt`; null se não houver data válida. Nunca negativo. */
 export function daysLeft(endsAt: string | null | undefined, now: number = Date.now()): number | null {

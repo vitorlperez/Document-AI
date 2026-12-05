@@ -10,12 +10,13 @@ import { ProfileScreen } from "./product/profile-screen";
 import { AdminScreen } from "./product/admin-screen";
 import { LandingPage, type LandingSession } from "./landing-page";
 import { BusinessLandingPage } from "./business-landing";
+import { SELF_HOST_LANDING_TARGET, billingUiVisible, landingGate } from "./product/edition-model.mjs";
 import { isLandingPathname, landingOrganizationName, shouldAutoEnterOrganization } from "./landing-session.mjs";
 import { signupHref, type PlanKey } from "./landing-plans.mjs";
 import { Brand } from "./brand";
 import { hostedLoginQuery, safeInvitationReturnTo } from "./product/auth-navigation.mjs";
 import { oauthErrorMessage } from "./provider-labels";
-import { API_BASE, SESSION_PATH, PLAN_CHANGED_EVENT, isPersonal, type Screen, type Company, type User, ApiError, api, isUuid, isInvitationToken, messageFor, companyPath } from "./product/types-and-api";
+import { API_BASE, SESSION_PATH, useEditionState, PLAN_CHANGED_EVENT, isPersonal, type Screen, type Company, type User, ApiError, api, isUuid, isInvitationToken, messageFor, companyPath } from "./product/types-and-api";
 import { OrganizationPicker } from "./product/org-picker";
 import { readActiveOrganizationId, writeActiveOrganizationId } from "./product/active-organization";
 import { Loading, SignIn, InvitationAcceptance, Onboarding, InvalidCompany } from "./product/auth-screens";
@@ -44,6 +45,7 @@ export function ProductApp({ screen }: { screen: Screen }) {
   }, [resetToken]);
   const [onboarding, setOnboarding] = useState<(OnboardingState & { organizationId: string }) | null>(null);
   const [user, setUser] = useState<User | null>(null); const [companies, setCompanies] = useState<Company[]>([]); const [loading, setLoading] = useState(true); const [notice, setNotice] = useState<string | null>(null); const [noticeAction, setNoticeAction] = useState<ToastAction | null>(null); const [error, setError] = useState<string | null>(null);
+  const edition = useEditionState();
   const sessionRequest = useRef<AbortController | null>(null);
   const loadSession = useCallback(async (background = false) => {
     sessionRequest.current?.abort();
@@ -116,6 +118,10 @@ export function ProductApp({ screen }: { screen: Screen }) {
   const landingActions = { onLogin: () => router.push("/login"), onSignUp: (intent?: { tipo?: "pessoal" | "empresa"; plano?: PlanKey }) => router.push(signupHref(intent)), onOpenApp: () => router.push("/login"), onLogout: () => { void logout(); } };
   const onLanding = screen === "home" && isLandingPathname(pathname);
   const renderLanding = (session: LandingSession) => pathname === "/empresas" ? <BusinessLandingPage {...landingActions} session={session} /> : <LandingPage {...landingActions} session={session} />;
+  const gate = landingGate(edition, onLanding);
+  // Self-host não tem landing: "/" e "/empresas" vão para /login. Enquanto a edição não responde não renderizamos a landing (sem flash).
+  useEffect(() => { if (gate === "redirect") router.replace(SELF_HOST_LANDING_TARGET); }, [gate, router]);
+  if (gate === "pending" || gate === "redirect") return <Loading />;
   if (loading && onLanding) return renderLanding({ status: "loading" });
   if (loading) return <Loading />;
   if (!user || (pathname === "/login" && Boolean(resetToken))) return <>{onLanding ? renderLanding({ status: "anonymous" }) : <SignIn onLogin={() => beginLogin("sign-in")} passwordReset={searchParams.get("password_reset") === "1"} initialMode={searchParams.get("mode") === "sign-up" ? "sign-up" : "sign-in"} resetToken={resetToken} returnTo={loginReturnTo} />}{error && <div role="alert" className="session-error"><CircleAlert size={20} /><div><p>{error}</p><button onClick={() => { void loadSession(); }}>Tentar novamente</button></div></div>}</>;
@@ -150,7 +156,7 @@ export function ProductApp({ screen }: { screen: Screen }) {
     {screen === "company" && <CompanyDashboard key={company.id} company={company} onboarding={onboarding} onOnboardingChange={(progress) => setOnboarding((current) => current?.organizationId === company.id ? { ...progress, organizationId: company.id } : current)} onConnect={() => router.push(companyPath(company.id, "/integrations"))} setError={setError} setNotice={setNotice} />}
     {screen === "library" && <LibraryScreen key={company.id} company={company} onConnect={() => router.push(companyPath(company.id, "/integrations"))} setError={setError} setNotice={setNotice} />}
     {screen === "spaces" && <SpacesScreen key={company.id} company={company} setError={setError} setNotice={setNotice} />}
-    {screen === "team" && (isPersonal(company) && company.role === "owner" ? <PersonalTeamUpgrade key={company.id} company={company} /> : <TeamScreen key={company.id} company={company} setError={setError} setNotice={setNotice} />)}
+    {screen === "team" && (isPersonal(company) && company.role === "owner" && billingUiVisible(edition) ? <PersonalTeamUpgrade key={company.id} company={company} /> : <TeamScreen key={company.id} company={company} setError={setError} setNotice={setNotice} />)}
     {screen === "integrations" && (company.role === "member" ? <section role="alert" className="mx-auto max-w-lg rounded-lg border border-line bg-panel p-8 text-center"><ShieldCheck className="mx-auto text-primary" size={28} /><h1 className="mt-4 text-xl font-semibold text-ink">Acesso restrito</h1><p className="mt-2 text-sm text-muted-foreground">Somente responsáveis e administradores podem gerenciar integrações.</p><button onClick={() => router.push(companyPath(company.id))} className="mt-5 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Voltar à conversa</button></section> : <div><IntegrationScreen key={company.id} company={company} setError={setError} setNotice={setNotice} onManualSyncStarted={(toolName) => { try { window.sessionStorage.setItem(PENDING_NOTICE_KEY, JSON.stringify({ message: `Sincronização do ${toolName} iniciada — acompanhe pelo ícone de sincronização na Conversa; detalhes na Biblioteca.`, action: { label: "Abrir Biblioteca", href: companyPath(company.id, "/library") } })); } catch { /* storage unavailable */ } router.push(companyPath(company.id)); }} /></div>)}
     {screen === "developer" && (company.role === "member" ? <section role="alert" className="mx-auto max-w-lg rounded-lg border border-line bg-panel p-8 text-center"><ShieldCheck className="mx-auto text-primary" size={28} /><h1 className="mt-4 text-xl font-semibold text-ink">Acesso restrito</h1><p className="mt-2 text-sm text-muted-foreground">Somente responsáveis e administradores podem gerenciar o acesso de desenvolvedor.</p><button onClick={() => router.push(companyPath(company.id))} className="mt-5 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Voltar à conversa</button></section> : <DeveloperScreen key={company.id} company={company} />)}
     {screen === "automations" && <AutomationsScreen key={company.id} company={company} currentUserId={user?.id} />}
