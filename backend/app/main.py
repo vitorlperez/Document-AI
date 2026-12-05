@@ -26,6 +26,7 @@ from app.api.clickup_tasks import router as clickup_tasks_router
 from app.api.conversations import router as conversations_router
 from app.api.document_view import router as document_view_router
 from app.api.drive_sa import router as drive_sa_router
+from app.api.edition import router as edition_router
 from app.api.evidence import router as evidence_router
 from app.api.health import router as health_router
 from app.api.ingestion import router as ingestion_router
@@ -181,6 +182,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(health_router)
     app.include_router(auth_router)
     app.include_router(plans_router)
+    app.include_router(edition_router)
     # Fail closed at the router boundary when a new private endpoint is added.
     # FastAPI caches the shared dependency for handlers that also need the user.
     app.include_router(public_v1_router)

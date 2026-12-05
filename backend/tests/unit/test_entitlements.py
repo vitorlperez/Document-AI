@@ -17,7 +17,13 @@ from app.entitlements.resolver import (
     validate_limits_override,
 )
 from app.identity.models import User
-from app.organizations.models import Organization, OrganizationComp, Subscription
+from app.organizations.models import (
+    MembershipInvitation,
+    MembershipRole,
+    Organization,
+    OrganizationComp,
+    Subscription,
+)
 
 SETTINGS = Settings(database_url="postgresql+psycopg://u:p@localhost/db")
 NOW = datetime(2026, 10, 23, 12, 0, tzinfo=UTC)
@@ -183,3 +189,159 @@ def test_unknown_organization_behaves_as_before_the_feature(session) -> None:
 
     ent = entitlements_for(session, uuid4(), SETTINGS)
     assert ent.source == "legacy" and not ent.read_only
+
+
+# --- T7: deployment_mode=self_host is the community edition (ADR-0024); cloud is untouched ---------------------------
+
+SELF_HOST = Settings(database_url="postgresql+psycopg://u:p@localhost/db", deployment_mode="self_host",
+                     auth_provider="local", bootstrap_admin_email="root@example.test")
+
+
+def _invite(org: Organization, inviter: User, n: int) -> MembershipInvitation:
+    return MembershipInvitation(
+        organization_id=org.id, email=f"guest{n}@example.test", role=MembershipRole.MEMBER, token_hash=f"{n:064d}",
+        invited_by_user_id=inviter.id, expires_at=datetime.now(UTC) + timedelta(days=7))
+
+
+def test_self_host_org_created_long_ago_is_never_read_only(session) -> None:
+    org = make_org(session, account_type="personal", plan_key="personal_trial", entitlement_source="trial",
+                   trial_started_at=NOW - timedelta(days=30), trial_ends_at=NOW - timedelta(days=16))
+    ent = resolve_entitlement(session, org, NOW, SELF_HOST)
+    assert (ent.source, ent.plan_key, ent.read_only) == ("community", "community", False)
+    # same row on cloud is still the expired, read-only org
+    cloud = resolve_entitlement(session, org, NOW, SETTINGS)
+    assert (cloud.source, cloud.read_only) == ("expired", True)
+
+
+def test_self_host_community_shape(session) -> None:
+    ent = resolve_entitlement(session, make_org(session, account_type="personal"), NOW, SELF_HOST)
+    assert ent.can_have_members and ent.max_members is None and ent.max_spaces is None
+    assert ent.sso_enabled is False and ent.audit_panel_enabled is False
+    assert not ent.provider_allowed("sharepoint")
+    assert ent.provider_allowed("google_drive") and ent.provider_allowed("notion")
+    plan = plan_for("community", SELF_HOST)
+    assert (plan.sellable, plan.read_only, plan.max_seats) == (False, False, None)
+    assert "community" not in SELLABLE_PLANS
+
+
+@pytest.mark.parametrize("fields", [
+    {"entitlement_source": "legacy"},
+    {"entitlement_source": "trial", "trial_ends_at": NOW + timedelta(days=3)},
+    {"entitlement_source": "expired", "plan_key": "expired"},
+])
+def test_self_host_ignores_comp_subscription_trial_and_legacy(session, fields) -> None:
+    admin = make_user(session)
+    org = make_org(session, **fields)
+    session.add(sub(org, status="unpaid"))
+    session.add(OrganizationComp(organization_id=org.id, plan_key="business_team", reason="x",
+                                 granted_by_user_id=admin.id, limits_override={"max_members": 3}))
+    session.flush()
+    ent = resolve_entitlement(session, org, NOW, SELF_HOST)
+    assert (ent.source, ent.read_only, ent.max_members, ent.sso_enabled) == ("community", False, None, False)
+
+
+def test_self_host_project_and_legacy_override_respect_community(session) -> None:
+    from app.entitlements.resolver import project
+
+    org = make_org(session)  # legacy marker: project() never clears it without a subscription
+    ent = project(session, org, SELF_HOST)
+    assert (ent.source, ent.plan_key, ent.read_only) == ("community", "community", False)
+    assert org.entitlement_source == "legacy"  # marker kept, resolved value still community
+    assert entitlements_for(session, org.id, SELF_HOST).source == "community"
+    fresh = make_org(session, plan_key="expired", entitlement_source="expired")
+    project(session, fresh, SELF_HOST)
+    assert (fresh.plan_key, fresh.entitlement_source) == ("community", "community")
+
+
+def test_self_host_invites_beyond_cloud_seat_limit_do_not_hit_seat_limit(session) -> None:
+    from app.entitlements.errors import EntitlementError
+    from app.entitlements.service import require_can_invite, require_seat_available
+
+    inviter = make_user(session)
+    # same shape that the cloud blocks (business_team, seats=5, more than 5 invites)
+    cloud = make_org(session, account_type="business", plan_key="business_team", entitlement_source="subscription")
+    selfhost = make_org(session, account_type="business", plan_key="business_team", entitlement_source="subscription")
+    for offset, org in ((0, cloud), (100, selfhost)):  # token_hash is unique across orgs
+        session.add(sub(org, seats=5, external_subscription_id=f"sub_{offset}"))
+        for n in range(8):
+            session.add(_invite(org, inviter, offset + n))
+    session.flush()
+    entitlements_for(session, cloud.id, SETTINGS)  # per-session cache: guards read it back without global settings
+    entitlements_for(session, selfhost.id, SELF_HOST)
+    with pytest.raises(EntitlementError) as error:
+        require_can_invite(session, cloud.id)
+    assert error.value.code == "seat_limit"
+    assert require_can_invite(session, selfhost.id).source == "community"
+    assert require_seat_available(session, selfhost.id).source == "community"
+
+
+def test_community_has_no_upgrade_target() -> None:
+    from app.entitlements.catalog import default_upgrade_target
+
+    assert default_upgrade_target("community", "personal") is None
+    assert default_upgrade_target("community", "business") is None
+
+
+def test_cloud_seat_limit_is_unchanged(session) -> None:
+    from app.entitlements.errors import EntitlementError
+    from app.entitlements.service import require_can_invite
+
+    inviter = make_user(session)
+    org = make_org(session, account_type="business", plan_key="business_team", entitlement_source="subscription")
+    session.add(sub(org, seats=5))
+    for n in range(5):
+        session.add(_invite(org, inviter, n))
+    session.flush()
+    entitlements_for(session, org.id, SETTINGS)
+    with pytest.raises(EntitlementError) as error:
+        require_can_invite(session, org.id)
+    assert (error.value.code, error.value.limit) == ("seat_limit", 5)
+
+
+def test_self_host_start_trial_writes_nothing(session) -> None:
+    from app.entitlements.service import start_trial
+
+    user = make_user(session)
+    org = make_org(session, account_type="personal", plan_key="community", entitlement_source="community")
+    start_trial(session, org, user.id, SELF_HOST, NOW)
+    assert (org.trial_started_at, org.trial_ends_at) == (None, None)
+    assert (org.plan_key, org.entitlement_source) == ("community", "community")
+    assert org.created_by_user_id is None  # a pure no-op, nothing recorded
+
+
+@pytest.mark.trial_rules
+def test_self_host_second_org_is_not_expired(session) -> None:
+    from app.entitlements.service import start_trial
+
+    user = make_user(session)
+    first, second = make_org(session, account_type="personal"), make_org(session, account_type="personal")
+    for org in (first, second):
+        start_trial(session, org, user.id, SELF_HOST, NOW)
+    assert resolve_entitlement(session, second, NOW, SELF_HOST).read_only is False
+
+
+@pytest.mark.trial_rules
+def test_cloud_start_trial_is_fourteen_days_then_expired_for_a_second_org(session) -> None:
+    from app.entitlements.service import start_trial
+
+    user = make_user(session)
+    first = make_org(session, account_type="personal")
+    start_trial(session, first, user.id, SETTINGS, NOW)
+    assert first.trial_ends_at - first.trial_started_at == timedelta(days=14)
+    assert (first.plan_key, first.entitlement_source) == ("personal_trial", "trial")
+    second = make_org(session, account_type="personal")
+    start_trial(session, second, user.id, SETTINGS, NOW)
+    assert (second.plan_key, second.entitlement_source, second.trial_ends_at) == ("expired", "expired", None)
+    assert resolve_entitlement(session, second, NOW, SETTINGS).read_only is True
+
+
+def test_self_host_upgrade_to_business_works_with_unlimited_ceiling(session) -> None:
+    from app.entitlements.service import upgrade_to_business
+
+    user = make_user(session)
+    org = make_org(session, account_type="personal", plan_key="personal_trial", entitlement_source="trial")
+    done = upgrade_to_business(session, organization_id=org.id, actor_user_id=user.id, name=" Acme ",
+                               plan_key="business_team", seats=15, interval="month", provider=None, settings=SELF_HOST)
+    assert (done.account_type, done.name, done.plan_key) == ("business", "Acme", "community")
+    ent = entitlements_for(session, org.id, SELF_HOST)
+    assert ent.max_members is None and not ent.read_only

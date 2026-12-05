@@ -2,8 +2,8 @@
 // Contrato: docs/contas-pessoal-empresa.md §14 e ADR-0022.
 
 export type AccountType = "personal" | "business";
-export type PlanKeyValue = "personal_trial" | "personal_basic" | "personal_pro" | "business_trial" | "business_team" | "business_scale" | "legacy" | "expired";
-export type EntitlementSource = "comp" | "subscription" | "trial" | "legacy" | "expired";
+export type PlanKeyValue = "personal_trial" | "personal_basic" | "personal_pro" | "business_trial" | "business_team" | "business_scale" | "legacy" | "expired" | "community";
+export type EntitlementSource = "comp" | "subscription" | "trial" | "legacy" | "expired" | "community";
 export type Entitlements = {
   can_have_members: boolean; max_members: number | null; max_spaces: number | null; max_automations: number | null; max_api_keys: number | null;
   max_data_sources: number | null; mcp_enabled: boolean; public_api_enabled: boolean; webhooks_enabled: boolean; audit_panel_enabled: boolean;
@@ -42,10 +42,10 @@ export const isPersonal = (plan: PlanBlock | null | undefined) => plan?.account_
 
 export const PLAN_TITLES: Record<string, string> = {
   personal_trial: "Pessoal — teste", personal_basic: "Pessoal Básico", personal_pro: "Pessoal Pro", business_trial: "Empresa — teste",
-  business_team: "Empresa Team", business_scale: "Empresa Scale", legacy: "Plano atual (legado)", expired: "Encerrado",
+  business_team: "Empresa Team", business_scale: "Empresa Scale", legacy: "Plano atual (legado)", expired: "Encerrado", community: "Community",
 };
 export const planTitle = (key: string | null | undefined) => (key && PLAN_TITLES[key]) || "Plano";
-export const sourceLabel = (source: EntitlementSource | undefined) => ({ comp: "Cortesia", subscription: "Assinatura", trial: "Teste grátis", legacy: "Conta anterior aos planos", expired: "Encerrado" } as Record<string, string>)[source ?? ""] ?? "—";
+export const sourceLabel = (source: EntitlementSource | undefined) => ({ comp: "Cortesia", subscription: "Assinatura", trial: "Teste grátis", legacy: "Conta anterior aos planos", expired: "Encerrado", community: "Edição Community" } as Record<string, string>)[source ?? ""] ?? "—";
 
 /** Dias inteiros (arredondados para cima) até `endsAt`; null se não houver data válida. Nunca negativo. */
 export function daysLeft(endsAt: string | null | undefined, now: number = Date.now()): number | null {
@@ -87,8 +87,21 @@ export function planLabel(plan: PlanBlock | null | undefined, now: number = Date
 export type PlanDialogCopy = { title: string; message: string; usage: string | null; cta: "upgrade" | "plans" | "none"; ctaLabel: string };
 const formatLimit = (limit: number | null, used: number | null) => limit === null ? null : used === null ? `Limite do plano: ${limit}` : `${used} de ${limit} em uso`;
 
+/** Sem UI de cobrança (self_host): limite é decisão do administrador da instância; nunca CTA de plano/upgrade. */
+function neutralDialogCopy(info: PlanErrorInfo): PlanDialogCopy {
+  const usage = formatLimit(info.limit, info.used);
+  const none = { cta: "none" as const, ctaLabel: "" };
+  switch (info.code) {
+    case "provider_unavailable": return { title: "Conector indisponível", message: "Este conector não está disponível nesta instância. Fale com o administrador da instância.", usage: null, ...none };
+    case "feature_unavailable": return { title: "Recurso indisponível", message: "Este recurso não está disponível nesta instância. Fale com o administrador da instância.", usage: null, ...none };
+    case "usage_limit": return { title: "Limite de uso atingido", message: "O limite de uso definido pelo administrador da instância foi atingido. Fale com o administrador da instância.", usage, ...none };
+    default: return { title: "Limite atingido", message: "Este limite foi definido pelo administrador da instância. Fale com o administrador da instância.", usage, ...none };
+  }
+}
+
 /** Texto do diálogo de upgrade a partir do erro e do contexto da organização. */
-export function planDialogCopy(info: PlanErrorInfo, context: { plan?: PlanBlock | null; role?: string }): PlanDialogCopy {
+export function planDialogCopy(info: PlanErrorInfo, context: { plan?: PlanBlock | null; role?: string; billing?: boolean }): PlanDialogCopy {
+  if (context.billing === false) return neutralDialogCopy(info);
   const personal = isPersonal(context.plan);
   const owner = context.role === "owner";
   const usage = formatLimit(info.limit, info.used);

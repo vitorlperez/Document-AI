@@ -10,9 +10,11 @@ import { type MentionCandidate } from "../mention-composer";
 import { type CatalogFolder } from "../new-space-options";
 import { ProviderLogo, type ProviderLogoName } from "../provider-logo";
 import type { LibraryIndexingFields } from "../library-indexing-status";
+import { setEditionFetcher } from "./edition-store";
 import { PLAN_ERROR_EVENT, planErrorFromResponse, type PlanBlock, type PlanErrorInfo } from "./plan-model";
 
 export * from "./plan-model";
+export type { Edition } from "./edition-model.mjs";
 
 export const API_BASE = import.meta.env.VITE_API_BASE_URL ?? process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
 export const SESSION_PATH = API_BASE.replace(/\/$/, "") === "/api" ? "/session" : "/me";
@@ -66,6 +68,9 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   }
   return response.json() as Promise<T>;
 }
+// ── Edição (GET /meta/edition, rota pública fora de /v1) ──────────────────────
+setEditionFetcher(() => api<unknown>("/meta/edition", { cache: "no-store" }));
+export { loadEdition, useEditionState } from "./edition-store";
 export const isUuid = (value: string | undefined): value is string => Boolean(value && UUID.test(value));
 export const isInvitationToken = (value: string | undefined): value is string => Boolean(value && /^[A-Za-z0-9_-]{20,128}$/.test(value));
 export const messageFor = (error: unknown) => error instanceof TypeError ? "Não conseguimos nos conectar ao serviço. Confira sua conexão e tente novamente." : error instanceof ApiError && error.status >= 500 ? "O serviço está temporariamente indisponível. Tente novamente em instantes." : error instanceof ApiError && error.status === 403 ? "Você não tem permissão para esta ação." : error instanceof Error ? error.message : "Ocorreu um erro inesperado.";

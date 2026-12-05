@@ -5,10 +5,12 @@ import { type FormEvent, type ReactNode, useCallback, useEffect, useId, useRef, 
 import { useDialogBackdropClose } from "../modal-dismiss";
 import { btn, closeDialogAnimated } from "../ui";
 import {
-  BILLING_SOON_MESSAGE, CHECKOUT_POLL_INTERVAL_MS, CHECKOUT_RETURN_MESSAGES, PLAN_CHANGED_EVENT, PLAN_ERROR_EVENT, ApiError, accountTypeLabel, api, billingReturnFrom, canOpenPortal, checkoutPollOutcome, companyPath,
+  BILLING_SOON_MESSAGE, CHECKOUT_POLL_INTERVAL_MS, CHECKOUT_RETURN_MESSAGES, PLAN_CHANGED_EVENT, PLAN_ERROR_EVENT, ApiError, useEditionState, accountTypeLabel, api, billingReturnFrom, canOpenPortal, checkoutPollOutcome, companyPath,
   defaultBusinessPlan, downgradeBlockers, formatCents, formatInvoiceTotal, hasLiveSubscription, invoiceDate, invoiceStatusLabel, invoiceTitle, isLegacyPlan, isPersonal, messageFor, pendingPaymentNotice, personalCheckoutBody, personalPlanOptions, planDialogCopy, planLabel, planTitle, sourceLabel,
   stripBillingReturn, subscriptionStatusLabel, upgradeDoneNotice, upgradeIntro, type BillingState, type Company, type InvoiceSummary, type PlanBlock, type PlanErrorInfo, type PlansResponse, type PublicPlan,
 } from "./types-and-api";
+import { billingUiVisible } from "./edition-model.mjs";
+import { BillingGate } from "./edition-gate";
 import "./automation-modal.css";
 
 export const notifyPlanChanged = () => { if (typeof window !== "undefined") window.dispatchEvent(new Event(PLAN_CHANGED_EVENT)); };
@@ -114,7 +116,9 @@ function PersonalPlanPicker({ plans, planKey, onPlanKey, interval, onInterval, d
 }
 
 /** Transforma a conta pessoal em empresa (POST /organizations/{id}/upgrade): mesmo organization_id, dados e histórico preservados. */
-export function UpgradeToBusinessForm({ company, hint, onDone }: { company: Company; hint?: string | null; onDone: () => void }) {
+/** Em self_host (ou sem provedor de cobrança) não há upgrade nem checkout: o componente não renderiza. */
+export function UpgradeToBusinessForm(props: Parameters<typeof UpgradeToBusinessFormInner>[0]) { return <BillingGate><UpgradeToBusinessFormInner {...props} /></BillingGate>; }
+function UpgradeToBusinessFormInner({ company, hint, onDone }: { company: Company; hint?: string | null; onDone: () => void }) {
   const plans = usePlans(); const intro = upgradeIntro(company);
   const [name, setName] = useState(company.name); const [planKey, setPlanKey] = useState<string>(defaultBusinessPlan(hint));
   const [seats, setSeats] = useState(5); const [interval, setInterval] = useState<"month" | "year">("month");
@@ -144,8 +148,9 @@ export function PlanErrorHost({ company, onNavigate }: { company: Company; onNav
     window.addEventListener(PLAN_ERROR_EVENT, handler);
     return () => window.removeEventListener(PLAN_ERROR_EVENT, handler);
   }, []);
+  const billing = billingUiVisible(useEditionState());
   if (!info) return null;
-  const copy = planDialogCopy(info, { plan: company, role: company.role });
+  const copy = planDialogCopy(info, { plan: company, role: company.role, billing });
   const close = () => setInfo(null);
   return <PlanDialog title={stage === "upgrade" ? "Transformar em empresa" : copy.title} onClose={close}>
     {stage === "upgrade" ? <UpgradeToBusinessForm company={company} hint={info.upgradeTo} onDone={close} /> : <>
@@ -167,7 +172,9 @@ export function PlanLabel({ company, compact = false }: { company: PlanBlock; co
 }
 
 // ── Equipe em conta pessoal ───────────────────────────────────────────────────
-export function PersonalTeamUpgrade({ company }: { company: Company }) {
+/** Em self_host (ou sem provedor de cobrança) não há upgrade nem checkout: o componente não renderiza. */
+export function PersonalTeamUpgrade(props: Parameters<typeof PersonalTeamUpgradeInner>[0]) { return <BillingGate><PersonalTeamUpgradeInner {...props} /></BillingGate>; }
+function PersonalTeamUpgradeInner({ company }: { company: Company }) {
   const [open, setOpen] = useState(false);
   return <section data-testid="personal-team-upgrade" className="max-w-xl rounded-lg border border-line-soft bg-panel p-7">
     <Users className="text-primary" aria-hidden="true" />
@@ -211,7 +218,9 @@ function InvoiceList({ companyId, refreshKey }: { companyId: string; refreshKey:
   </div>;
 }
 
-export function PlanBillingSection({ company, setNotice }: { company: Company; setNotice?: (message: string | null) => void }) {
+/** Em self_host (ou sem provedor de cobrança) não há upgrade nem checkout: o componente não renderiza. */
+export function PlanBillingSection(props: Parameters<typeof PlanBillingSectionInner>[0]) { return <BillingGate><PlanBillingSectionInner {...props} /></BillingGate>; }
+function PlanBillingSectionInner({ company, setNotice }: { company: Company; setNotice?: (message: string | null) => void }) {
   const plans = usePlans();
   const owner = company.role === "owner";
   const [billing, setBilling] = useState<BillingState | null>(null); const [loadError, setLoadError] = useState<string | null>(null);

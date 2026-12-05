@@ -132,9 +132,26 @@ def legacy_plan(settings: Settings) -> PlanDefinition:
     )
 
 
+# Self-host (community edition): every connector except SharePoint, which stays a paid/ee capability.
+COMMUNITY_PROVIDERS = ("google_drive", "google_drive_sa", "notion", "onedrive", "clickup")
+
+
+def community_plan(settings: Settings) -> PlanDefinition:
+    """``DEPLOYMENT_MODE=self_host``: the instance operator is the only limit. No trial, no read-only, no seat ceiling
+    (``max_seats``/``max_members`` ``None`` == unlimited), no SSO, no audit panel (ADR-0024) and no SharePoint. Volume limits keep the operator's
+    ``Settings`` numbers (as ``legacy`` does); structural counts (spaces, automations, keys, sources) are uncapped."""
+    return replace(
+        legacy_plan(settings), plan_key="community", title="Community", max_automations=None,
+        allowed_providers=COMMUNITY_PROVIDERS, sso_enabled=False, audit_panel_enabled=False, read_only=False,
+        sellable=False,
+    )
+
+
 def plan_for(plan_key: str, settings: Settings) -> PlanDefinition:
     if plan_key == "legacy":
         return legacy_plan(settings)
+    if plan_key == "community":
+        return community_plan(settings)
     try:
         return _STATIC[plan_key]
     except KeyError as error:
@@ -155,6 +172,8 @@ def account_type_of(plan_key: str) -> str:
 
 def default_upgrade_target(current_plan_key: str, account_type: str) -> str | None:
     """Where an error should point the user: the next sensible plan, if any."""
+    if current_plan_key == "community":
+        return None  # self-host has no upgrade path
     ladder = {"personal_trial": "personal_basic", "personal_basic": "personal_pro", "personal_pro": "business_team",
               "business_trial": "business_team", "business_team": "business_scale", "expired": None}
     if account_type == PERSONAL and current_plan_key not in ladder:
