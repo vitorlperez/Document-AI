@@ -147,10 +147,10 @@ def test_anthropic_planner_model_max_tokens_and_custom_model_passthrough(monkeyp
     assert http.calls[1]["json"]["model"] == "claude-opus-5-5"
 
 
-def test_anthropic_non_deterministic_calls_send_no_effort(monkeypatch):
+def test_anthropic_non_deterministic_calls_send_medium_effort(monkeypatch):
     http = FakeHttp(monkeypatch, anthropic_reply(REPLIES["summarize_documents"]))
     _methods()["summarize_documents"](anthropic_provider())
-    assert "effort" not in http.calls[0]["json"]["output_config"]
+    assert http.calls[0]["json"]["output_config"]["effort"] == "medium"
 
 
 def test_strip_unsupported_keeps_enum_and_required():
@@ -241,7 +241,8 @@ def test_server_errors_are_unavailable_not_auth_or_rate_limit(monkeypatch, name,
     with pytest.raises(AIProviderUnavailable) as error:
         _methods()["answer"](PROVIDERS[name][0]())
     assert not isinstance(error.value, (AIProviderAuthError, AIProviderRateLimited))
-    assert KEY not in str(error.value) and KEY not in repr(error.value.__cause__)
+    assert KEY not in str(error.value) and KEY not in repr(error.value)
+    assert error.value.__cause__ is None and error.value.__suppress_context__
 
 
 @provider_param
@@ -330,3 +331,68 @@ def test_keys_are_not_in_repr_nor_in_logs(monkeypatch, name, caplog):
         logger.removeHandler(caplog.handler)
     assert KEY not in repr(PROVIDERS[name][0]()) and KEY not in caplog.text
     assert _http.logger is logger
+
+
+def _warnings():
+    import logging
+
+    logger = logging.getLogger("document_intelligence.questions")
+    records: list[str] = []
+
+    class Handler(logging.Handler):
+        def emit(self, record):
+            records.append(record.getMessage())
+
+    handler = Handler(level=logging.WARNING)
+    logger.addHandler(handler)
+    return records, lambda: logger.removeHandler(handler)
+
+
+@pytest.mark.parametrize("body", [{"error": {"type": "invalid_request_error", "message": f"bad {KEY}"}}, {"x": 1}])
+@provider_param
+def test_4xx_logs_status_and_error_type_but_never_the_body(monkeypatch, name, body):
+    FakeHttp(monkeypatch, body, 400)
+    records, stop = _warnings()
+    try:
+        with pytest.raises(AIProviderUnavailable):
+            _methods()["answer"](PROVIDERS[name][0]())
+    finally:
+        stop()
+    text = " ".join(records)
+    assert "status=400" in text and KEY not in text
+    assert ("error_type=invalid_request_error" in text) is ("error" in body)
+
+
+def test_anthropic_logs_stop_reason_and_category_when_not_end_turn(monkeypatch):
+    FakeHttp(monkeypatch, {
+        "content": [], "stop_reason": "refusal", "stop_details": {"type": "refusal", "category": "cyber"},
+    })
+    records, stop = _warnings()
+    try:
+        assert _methods()["answer"](anthropic_provider()).text == ""
+    finally:
+        stop()
+    assert any("stop_reason=refusal category=cyber" in text for text in records)
+
+
+def test_anthropic_end_turn_logs_no_warning(monkeypatch):
+    FakeHttp(monkeypatch, anthropic_reply(REPLIES["answer"]))
+    records, stop = _warnings()
+    try:
+        _methods()["answer"](anthropic_provider())
+    finally:
+        stop()
+    assert records == []
+
+
+@pytest.mark.parametrize(("model", "has_reasoning"), [
+    ("openai/gpt-5-mini", True), ("openai/o3-mini", True),
+    ("anthropic/claude-sonnet-5.5", False), ("meta-llama/llama-4", False),
+])
+def test_openrouter_reasoning_only_for_openai_reasoning_models(monkeypatch, model, has_reasoning):
+    http = FakeHttp(monkeypatch, openrouter_reply(REPLIES["answer"]))
+    provider = OpenRouterQuestionProvider(KEY, answer_model=model, planner_model=model)
+    _methods()["answer"](provider)
+    body = http.calls[0]["json"]
+    assert ("reasoning" in body) is has_reasoning
+    assert body["provider"] == {"require_parameters": True}

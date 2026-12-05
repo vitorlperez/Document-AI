@@ -96,7 +96,7 @@ def test_settings_load_without_any_llm_key(monkeypatch, provider):
 def test_factory_default_is_plain_openai(monkeypatch):
     provider = build_question_provider(make(monkeypatch, openai_api_key="sk-openai"))
     assert type(provider) is OpenAIQuestionProvider
-    assert provider.api_key == "sk-openai"
+    assert provider.api_key.get_secret_value() == "sk-openai"
     assert provider.base_url == "https://api.openai.com"
 
 
@@ -130,7 +130,7 @@ def test_factory_builds_anthropic_with_models_and_openai_embeddings(monkeypatch)
     settings = make(monkeypatch, llm_provider="anthropic", anthropic_api_key=SECRET, openai_api_key="sk-openai")
     provider = build_question_provider(settings)
     assert isinstance(provider, AnthropicQuestionProvider)
-    assert provider.api_key == "sk-openai"  # embeddings stay on OpenAI
+    assert provider.api_key.get_secret_value() == "sk-openai"  # embeddings stay on OpenAI
     assert provider._models.answer_model == "claude-sonnet-5-5"
     assert provider._models.planner_model == "claude-haiku-5-5"
 
@@ -166,3 +166,94 @@ def test_keys_never_appear_in_repr_or_settings_dump(monkeypatch, provider):
     assert SECRET not in repr(built)
     assert SECRET not in repr(settings)
     assert SECRET not in str(settings.model_dump())
+
+
+def _capture_warnings():
+    logger = logging.getLogger("document_intelligence.questions")
+    records: list[logging.LogRecord] = []
+
+    class Handler(logging.Handler):
+        def emit(self, record):
+            records.append(record)
+
+    handler = Handler(level=logging.WARNING)
+    logger.addHandler(handler)
+    return records, lambda: logger.removeHandler(handler)
+
+
+def test_http_base_url_warns_about_missing_tls_with_host_only(monkeypatch):
+    records, stop = _capture_warnings()
+    try:
+        build_question_provider(make(monkeypatch, openai_base_url="http://user:pw@vllm:8000/v1x"))
+    finally:
+        stop()
+    text = " ".join(record.getMessage() for record in records)
+    assert "without TLS" in text and "host=vllm:8000" in text
+    assert "pw" not in text and "user" not in text
+
+
+def test_https_base_url_does_not_warn_about_tls(monkeypatch):
+    records, stop = _capture_warnings()
+    try:
+        build_question_provider(make(monkeypatch, openai_base_url="https://llm.internal"))
+    finally:
+        stop()
+    assert not any("TLS" in record.getMessage() for record in records)
+
+
+@pytest.mark.parametrize(("value", "warns"), [
+    ("gpt-4.1", True), ("o3-mini", True), ("claude-opus-5-5", False), ("openai/gpt-4.1", False),
+    ("gpt-5-mini", False),  # the OpenAI literals are remapped by the provider
+])
+def test_explicit_openai_looking_agent_model_warns_on_other_providers(monkeypatch, value, warns):
+    records, stop = _capture_warnings()
+    try:
+        build_question_provider(make(
+            monkeypatch, llm_provider="anthropic", anthropic_api_key=SECRET, agent_synthesis_model=value))
+    finally:
+        stop()
+    messages = [record.getMessage() for record in records if "AGENT_SYNTHESIS_MODEL" in record.getMessage()]
+    assert bool(messages) is warns
+    assert all(SECRET not in message for message in messages)
+
+
+def test_providers_hold_keys_as_secretstr_not_plain_strings(monkeypatch):
+    settings = make(monkeypatch, llm_provider="anthropic", anthropic_api_key=SECRET, openai_api_key=SECRET)
+    provider = build_question_provider(settings)
+    assert SECRET not in repr(vars(provider)) and SECRET not in repr(vars(provider._models))
+    assert not any(value == SECRET for value in vars(provider).values())
+
+
+def test_provider_built_from_the_key_alone_follows_openai_base_url_env(monkeypatch):
+    """Worker and MCP build OpenAIQuestionProvider(key) without Settings: the env var must reach them."""
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://vllm:8000/")
+    assert OpenAIQuestionProvider("sk-x").base_url == "http://vllm:8000"
+    monkeypatch.delenv("OPENAI_BASE_URL")
+    assert OpenAIQuestionProvider("sk-x").base_url == "https://api.openai.com"
+    monkeypatch.setenv("OPENAI_BASE_URL", "")
+    assert OpenAIQuestionProvider("sk-x").base_url == "https://api.openai.com"
+    assert OpenAIQuestionProvider("sk-x", base_url="http://explicit").base_url == "http://explicit"
+
+
+def test_embed_of_key_only_provider_hits_the_env_host(monkeypatch):
+    import httpx
+
+    seen = []
+
+    def fake_post(url, *, headers, json, timeout):
+        seen.append((url, headers))
+        return httpx.Response(200, json={"data": [{"embedding": [1.0]}]}, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://vllm:8000")
+    OpenAIQuestionProvider("sk-x").embed(texts=["a"])
+    monkeypatch.delenv("OPENAI_BASE_URL")
+    OpenAIQuestionProvider("sk-x").embed(texts=["a"])
+    assert [url for url, _ in seen] == ["http://vllm:8000/v1/embeddings", "https://api.openai.com/v1/embeddings"]
+    assert seen[0][1] == {"Authorization": "Bearer sk-x"}
+
+
+def test_invalid_env_base_url_is_refused_by_the_provider(monkeypatch):
+    monkeypatch.setenv("OPENAI_BASE_URL", "vllm:8000")
+    with pytest.raises(ValueError, match="OPENAI_BASE_URL"):
+        OpenAIQuestionProvider("sk-x")

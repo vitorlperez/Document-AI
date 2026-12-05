@@ -1,6 +1,7 @@
 """Shared transport of the non-OpenAI answer providers: same deadline and error mapping as OpenAI."""
 
 import logging
+import re
 import time
 
 import httpx
@@ -48,6 +49,8 @@ def post_json(*, url: str, headers: dict[str, str], body: dict[str, object]) -> 
                 failure_kind="http_status", status=response.status_code,
             )
             raise AIProviderAuthError(response.status_code)
+        if 400 <= response.status_code < 500:
+            _log_error_type(response)
         response.raise_for_status()
         data = response.json()
         log_agent_phase(logger, phase=_PHASE, started_at=started_at, deadline=deadline)
@@ -67,6 +70,21 @@ def post_json(*, url: str, headers: dict[str, str], body: dict[str, object]) -> 
         raise AIProviderUnavailable("AI provider is unavailable") from None
     except ValueError:  # 2xx with a body that is not JSON
         raise AIProviderUnavailable("AI provider returned an invalid response") from None
+
+
+def safe_token(value: object) -> str | None:
+    """A short identifier from a provider reply (error type, stop reason); anything else is dropped."""
+    return value if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", value) else None
+
+
+def _log_error_type(response: httpx.Response) -> None:
+    """Log the provider's error.type of a 4xx (invalid schema, unknown model...), never the body."""
+    try:
+        error = response.json().get("error")
+        kind = safe_token(error.get("type") if isinstance(error, dict) else None)
+    except (ValueError, AttributeError):
+        kind = None
+    logger.warning("AI provider rejected the request: status=%s error_type=%s", response.status_code, kind)
 
 
 class _ModelMapping:

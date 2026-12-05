@@ -22,6 +22,17 @@ PROVIDER_MODEL_DEFAULTS: dict[str, dict[str, str]] = {
 }
 
 
+DEFAULT_OPENAI_BASE_URL = "https://api.openai.com"
+
+
+def normalize_openai_base_url(value: str | None) -> str:
+    """Shared by Settings and the providers (which read OPENAI_BASE_URL from the environment)."""
+    value = (value or "").strip().rstrip("/") or DEFAULT_OPENAI_BASE_URL
+    if not value.startswith(("https://", "http://")):
+        raise ValueError("OPENAI_BASE_URL must start with http:// or https://")
+    return value
+
+
 class Settings(BaseSettings):
     """Runtime configuration with no permissive production defaults."""
 
@@ -291,10 +302,7 @@ class Settings(BaseSettings):
     @field_validator("openai_base_url", mode="after")
     @classmethod
     def validate_openai_base_url(cls, value: str) -> str:
-        value = value.strip().rstrip("/") or "https://api.openai.com"
-        if not value.startswith(("https://", "http://")):
-            raise ValueError("OPENAI_BASE_URL must start with http:// or https://")
-        return value
+        return normalize_openai_base_url(value)
 
     @field_validator("llm_answer_model", "llm_planner_model", mode="after")
     @classmethod

@@ -2,12 +2,15 @@
 
 import json
 import logging
+import os
 import time
 from contextlib import contextmanager
 from contextvars import ContextVar
 
 import httpx
+from pydantic import SecretStr
 
+from app.core.config import normalize_openai_base_url
 from app.core.logging import log_agent_phase, provider_call_count
 from app.knowledge.evidence import (
     MAX_EVIDENCE_CONTEXT_CHARS,
@@ -211,11 +214,14 @@ class OpenAIQuestionProvider:
     """Minimal OpenAI adapter: only authorized selected chunks are transmitted."""
 
     def __init__(
-        self, api_key: str | None, *, evidence_context_chars: int = MAX_EVIDENCE_CONTEXT_CHARS,
-        fence_sources_enabled: bool = True, base_url: str = "https://api.openai.com",
+        self, api_key: str | SecretStr | None, *, evidence_context_chars: int = MAX_EVIDENCE_CONTEXT_CHARS,
+        fence_sources_enabled: bool = True, base_url: str | None = None,
     ):
-        self.api_key = api_key
-        self.base_url = base_url.rstrip("/")
+        # Held as SecretStr (unwrapped only to build the header). Without base_url the provider honours
+        # OPENAI_BASE_URL from the environment, so Worker and MCP, which build it from the key alone, follow
+        # the operator's endpoint too; the default is https://api.openai.com.
+        self.api_key = SecretStr(api_key) if isinstance(api_key, str) else api_key
+        self.base_url = normalize_openai_base_url(base_url if base_url is not None else os.environ.get("OPENAI_BASE_URL"))
         self.evidence_context_chars = evidence_context_chars
         self.fence_sources_enabled = fence_sources_enabled
 
@@ -604,7 +610,7 @@ class OpenAIQuestionProvider:
             provider_call_count(increment=True)
             response = httpx.post(
                 f"{self.base_url}{path}",
-                headers={"Authorization": f"Bearer {self.api_key}"},
+                headers={"Authorization": f"Bearer {self.api_key.get_secret_value()}"},
                 json=body,
                 timeout=timeout,
             )
