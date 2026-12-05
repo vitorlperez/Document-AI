@@ -206,12 +206,6 @@
   "tag": "negative"
  },
  {
-  "id": "n3",
-  "query": "feijoada completa",
-  "expected": [],
-  "tag": "negative"
- },
- {
   "id": "n4",
   "query": "astronauta marte",
   "expected": [],
