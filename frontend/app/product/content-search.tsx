@@ -27,13 +27,13 @@ export function ContentSearch({ organizationId, term, spaceIds, onOpen }: { orga
   const results = current?.results ?? [];
   const state = contentSearchState({ term, loading: Boolean(key) && !current, error: current?.error ?? null, results });
   if (state === "idle") return null;
-  return <section aria-labelledby="content-search-title" className="mt-4 border-t border-line pt-3">
+  return <section aria-labelledby="content-search-title" className="mt-4 pb-3">
     <h3 id="content-search-title" className="flex items-center gap-2 text-sm font-semibold text-ink">Encontrado no conteúdo{state === "loading" && <Spinner size={14} className="text-muted-foreground" />}</h3>
     <p className="sr-only" role="status" aria-live="polite">{state === "loading" ? "Buscando no conteúdo…" : state === "empty" ? "Nada encontrado no conteúdo." : state === "results" ? contentSearchCountLabel(results.length) : ""}</p>
     {state === "loading" && <p className="mt-2 text-sm text-muted-foreground">Buscando no conteúdo dos arquivos…</p>}
     {state === "error" && <div role="alert" className="mt-2 flex flex-wrap items-center gap-2 text-sm text-rose-700"><CircleAlert size={16} aria-hidden="true" />{current?.error}<button type="button" onClick={() => setAttempt((value) => value + 1)} className="font-semibold text-primary underline">Tentar novamente</button></div>}
     {state === "empty" && <p className="mt-2 text-sm text-muted-foreground">Nada encontrado no conteúdo dos arquivos.</p>}
-    {state === "results" && <ul className="mt-2 max-h-[40vh] divide-y divide-line overflow-y-auto">{results.map((hit) => {
+    {state === "results" && <ul className="mt-2 divide-y divide-line">{results.map((hit) => {
       const action = hitOpenAction(hit);
       return <li key={hit.document_id + (hit.page_number ?? "")}>
         <button type="button" disabled={action === "none"} onClick={() => onOpen(hit)} className="flex w-full min-w-0 items-start gap-3 py-2.5 text-left hover:bg-sage disabled:cursor-default disabled:opacity-70">

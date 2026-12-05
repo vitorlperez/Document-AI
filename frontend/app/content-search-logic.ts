@@ -36,7 +36,7 @@ export function hitOpenAction(hit: ContentSearchHit): "viewer" | "external" | "n
 
 export type ContentSearchState = "idle" | "loading" | "error" | "empty" | "results";
 
-/** Estado da seção: erro vence resultados antigos só quando não há nada a mostrar; carregando vence tudo (a lista anterior sai do caminho). */
+/** Estado da seção, por prioridade: termo curto = ocioso; carregando; erro (mesmo havendo resultados antigos); vazio; resultados. */
 export function contentSearchState(input: { term: string; loading: boolean; error: string | null; results: readonly unknown[] }): ContentSearchState {
   if (input.term.trim().length < CONTENT_SEARCH_MIN_CHARS) return "idle";
   if (input.loading) return "loading";
