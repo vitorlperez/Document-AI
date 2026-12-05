@@ -11,7 +11,7 @@ router = APIRouter(prefix="/meta", tags=["meta"])
 
 
 class EditionInfo(BaseModel):
-    mode: Literal["cloud", "self_host", "enterprise"]
+    mode: Literal["cloud", "self_host"]
     auth_provider: Literal["workos", "local"]
     billing_enabled: bool
     # No settings flag exists for sign-up, so the rule is derived from the edition: cloud accepts open sign-up
@@ -26,7 +26,7 @@ def edition(request: Request) -> EditionInfo:
     edition = current_edition(settings)  # mesma fonte do resolver; o token nunca sai daqui
     enterprise = edition.mode == "enterprise"
     return EditionInfo(
-        mode="enterprise" if enterprise else settings.deployment_mode,
+        mode=settings.deployment_mode,  # nunca "enterprise": o frontend leria como cloud; use ee_features
         auth_provider=settings.auth_provider,
         billing_enabled=bool(request.app.state.billing_provider.configured),  # same source as /plans billing_configured
         signup="invite_only" if settings.deployment_mode == "self_host" else "open",

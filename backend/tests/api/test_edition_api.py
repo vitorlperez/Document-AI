@@ -1,5 +1,4 @@
 """GET /meta/edition: public, secret-free description of the running edition (ADR-0024, T8)."""
-# ruff: noqa: F401, F811  (pytest fixture license_key imported from tests.license_helpers)
 
 import importlib
 
@@ -7,7 +6,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core.config import Settings
-from tests.license_helpers import license_key, sign_token
+from tests.license_helpers import license_key as _license_key
+from tests.license_helpers import sign_token
+
+license_key = _license_key  # fixture reexportada pelo nome (um import direto geraria F811 nos parâmetros)
 
 URL = "postgresql+psycopg://test_user:not-a-secret@localhost:5432/test_db"
 SECRET_KEY = "api-test-secret-key-0123456789abcdef0123456789"
@@ -68,23 +70,26 @@ SELF_HOST = {"deployment_mode": "self_host", "auth_provider": "local", "secret_k
              "bootstrap_admin_email": "first@example.com"}
 
 
-def test_self_host_with_valid_license_reports_enterprise(monkeypatch, license_key):
+def test_self_host_with_valid_license_keeps_mode_and_lists_ee_features(monkeypatch, license_key):
     token = sign_token(license_key, features=("sso", "audit_panel"))
     client = _client(monkeypatch, enterprise_license=token, **SELF_HOST)
     response = client.get("/meta/edition")
-    assert response.json() == {"mode": "enterprise", "auth_provider": "local", "billing_enabled": False,
+    # mode NÃO muda: o frontend trata qualquer valor fora de cloud/self_host como cloud (edition-model.mjs).
+    # A edição enterprise aparece só em ee_features não vazio.
+    assert response.json() == {"mode": "self_host", "auth_provider": "local", "billing_enabled": False,
                                "signup": "invite_only", "ee_features": ["sso", "audit_panel"]}
     assert set(response.json()) == KEYS
     assert "license" not in response.text.lower() and token not in response.text
     assert client.app.state.edition.mode == "enterprise"
 
 
-def test_self_host_grace_license_still_enterprise(monkeypatch, license_key):
+def test_self_host_grace_license_still_lists_ee_features(monkeypatch, license_key):
     client = _client(monkeypatch, enterprise_license=sign_token(license_key, expires_in_days=-10), **SELF_HOST)
-    assert client.get("/meta/edition").json()["mode"] == "enterprise"
+    body = client.get("/meta/edition").json()
+    assert (body["mode"], body["ee_features"]) == ("self_host", ["sso"])
 
 
-def test_self_host_license_expired_over_grace_is_community(monkeypatch, license_key):
+def test_self_host_license_expired_over_grace_lists_no_ee_features(monkeypatch, license_key):
     client = _client(monkeypatch, enterprise_license=sign_token(license_key, expires_in_days=-31), **SELF_HOST)
     body = client.get("/meta/edition").json()
     assert (body["mode"], body["ee_features"]) == ("self_host", [])
@@ -104,7 +109,8 @@ def test_tampered_or_unknown_key_or_garbage_license_is_community_and_boots(monke
 
 def test_cloud_ignores_license(monkeypatch, license_key):
     client = _client(monkeypatch, enterprise_license=sign_token(license_key))
-    assert client.get("/meta/edition").json()["mode"] == "cloud"
+    body = client.get("/meta/edition").json()
+    assert (body["mode"], body["ee_features"]) == ("cloud", [])
     assert client.app.state.edition.mode == "community"
 
 

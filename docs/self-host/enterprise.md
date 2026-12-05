@@ -12,8 +12,9 @@ licença (por exemplo `sso`). Preço e contratação: consulte.
    ```
 2. `docker compose up -d` (recria api/worker/beat). O token é verificado **offline** (assinatura Ed25519) no boot da API
    e a cada resolução de plano; ele nunca é registrado em log.
-3. Confira em `GET /meta/edition`: `mode` passa a `enterprise` e `ee_features` lista os recursos da licença.
-   O log da API registra `edition=enterprise license_state=valid`.
+3. Confira em `GET /meta/edition`: `mode` continua `self_host` e `ee_features` passa a listar os recursos da licença
+   (a edição enterprise aparece só aí; uma licença sem recursos deixa a lista vazia). O log da API registra
+   `edition=enterprise license_state=valid`.
 
 A licença só vale em `DEPLOYMENT_MODE=self_host`. No modo hospedado ela é ignorada.
 
