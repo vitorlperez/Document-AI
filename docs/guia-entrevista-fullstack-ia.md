@@ -577,6 +577,8 @@ Chamadas Responses usam `store:false`. Isso reduz persistência solicitada naque
 
 **Por quê:** melhora throughput com concorrência limitada e evita duplicar a contabilização local a cada retry do mesmo lote. O custo real faturado pelo fornecedor ainda precisa ser reconciliado, sobretudo se uma chamada funcionou externamente e a transação local falhou depois.
 
+## 8. Conectores e integrações externas
+
 ### 8.1. Contrato comum, particularidades preservadas
 
 O conector entrega descoberta/documentos e capacidades. A ingestão não precisa conhecer todos os endpoints, mas também não finge que todos os serviços suportam delta, hierarquia ou OAuth da mesma maneira.
@@ -863,9 +865,7 @@ Fonte: [relatório de retrieval](../backend/scripts/reports/profile-retrieval.md
 
 Não há juiz LLM no repositório; a qualidade é medida pelos evals de intenção e de busca, com casos revisados.
 
-**Vantagem:** escala a triagem de respostas abertas.
-
-**Limite:** judge pode ser enviesado, aceitar uma afirmação indevida ou rejeitar boa resposta. Precisa de rubrica, exemplos revisados e comparação com avaliação humana. Não usar “o modelo avaliou o modelo” como única prova.
+**Se um juiz for adotado (alternativa não adotada):** escalaria a triagem de respostas abertas, mas ele pode ser enviesado, aceitar uma afirmação indevida ou rejeitar boa resposta. Precisa de rubrica, exemplos revisados e comparação com avaliação humana. Não usar “o modelo avaliou o modelo” como única prova.
 
 Votos up/down são feedback, não rótulos automaticamente confiáveis nem ajuste automático de thresholds.
 
