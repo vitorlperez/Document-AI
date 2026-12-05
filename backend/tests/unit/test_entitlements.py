@@ -346,3 +346,68 @@ def test_self_host_upgrade_to_business_works_with_unlimited_ceiling(session) -> 
     assert (done.account_type, done.name, done.plan_key) == ("business", "Acme", "community")
     ent = entitlements_for(session, org.id, SELF_HOST)
     assert ent.max_members is None and not ent.read_only
+
+
+# --- T11: licença válida em self_host => plano enterprise com teto de usuários ativos ---------------------------------
+# ruff: noqa: F401, F811
+from datetime import date as _date
+
+from tests.license_helpers import license_key, sign_token
+
+
+def _ent_settings(token: str | None) -> Settings:
+    from pydantic import SecretStr
+
+    return Settings(database_url="postgresql+psycopg://u:p@localhost/db", deployment_mode="self_host",
+                    auth_provider="local", bootstrap_admin_email="root@example.test",
+                    enterprise_license=SecretStr(token) if token else None)
+
+
+def test_license_valid_self_host_resolves_enterprise_plan(session, license_key) -> None:
+    org = make_org(session)
+    ent = resolve_entitlement(session, org, None, _ent_settings(
+        sign_token(license_key, max_active_users=7, features=("sso", "audit_panel"))))
+    assert (ent.plan_key, ent.source, ent.read_only) == ("enterprise", "enterprise", False)
+    assert ent.max_active_users == 7 and ent.max_members is None
+    assert ent.sso_enabled and ent.audit_panel_enabled
+
+
+def test_license_features_drive_flags(session, license_key) -> None:
+    org = make_org(session)
+    ent = resolve_entitlement(session, org, None, _ent_settings(sign_token(license_key, features=())))
+    assert (ent.plan_key, ent.sso_enabled, ent.audit_panel_enabled) == ("enterprise", False, False)
+
+
+def test_license_grace_10_days_is_enterprise_and_31_is_community(session, license_key) -> None:
+    org = make_org(session)
+    grace = resolve_entitlement(session, org, None, _ent_settings(sign_token(license_key, expires_in_days=-10)))
+    assert (grace.plan_key, grace.max_active_users) == ("enterprise", 2)
+    over = resolve_entitlement(session, org, None, _ent_settings(sign_token(license_key, expires_in_days=-31)))
+    assert (over.plan_key, over.source, over.max_active_users, over.read_only) == ("community", "community", None, False)
+    assert not over.sso_enabled and not over.audit_panel_enabled
+
+
+def test_invalid_license_is_community(session, license_key) -> None:
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    org = make_org(session)
+    head, payload, sig = sign_token(license_key).split(".")
+    for token in (f"{head}.{payload[:-2]}AA.{sig}", sign_token(Ed25519PrivateKey.generate()), "garbage", None):
+        ent = resolve_entitlement(session, org, None, _ent_settings(token))
+        assert (ent.plan_key, ent.max_active_users) == ("community", None)
+
+
+def test_cloud_ignores_license(session, license_key) -> None:
+    from pydantic import SecretStr
+
+    org = make_org(session, account_type="personal", plan_key="personal_trial", entitlement_source="trial",
+                   trial_started_at=NOW - timedelta(days=30), trial_ends_at=NOW - timedelta(days=16))
+    cloud = Settings(database_url="postgresql+psycopg://u:p@localhost/db",
+                     enterprise_license=SecretStr(sign_token(license_key)))
+    ent = resolve_entitlement(session, org, NOW, cloud)
+    assert (ent.source, ent.read_only, ent.max_active_users) == ("expired", True, None)
+
+
+def test_community_self_host_without_license_has_no_cap(session) -> None:
+    ent = resolve_entitlement(session, make_org(session), None, SELF_HOST)
+    assert (ent.plan_key, ent.max_active_users) == ("community", None)

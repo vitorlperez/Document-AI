@@ -21,6 +21,7 @@ from app.entitlements.catalog import (
     TRIAL_PLAN,
     PlanDefinition,
     account_type_of,
+    enterprise_plan,
     plan_for,
 )
 from app.organizations.models import Organization, OrganizationComp, Subscription
@@ -63,6 +64,7 @@ class Entitlements:
     comp_expires_at: datetime | None = None
     grace_ends_at: datetime | None = None
     subscription_status: str | None = None
+    max_active_users: int | None = None  # teto de usuários ativos da instância (licença enterprise)
 
     def monthly_limits(self) -> dict[str, int | None]:
         return {"processed_bytes": self.monthly_processed_bytes, "embedding_tokens": self.monthly_embedding_tokens,
@@ -115,7 +117,8 @@ def _from_plan(plan: PlanDefinition, *, organization_id: UUID | None, account_ty
         audit_log_retention_days=plan.audit_log_retention_days,
         audit_panel_enabled=plan.audit_panel_enabled, sso_enabled=plan.sso_enabled,
         api_rate_limit_per_minute=plan.api_rate_limit_per_minute,
-        ask_rate_limit_per_minute=plan.ask_rate_limit_per_minute, **extra,
+        ask_rate_limit_per_minute=plan.ask_rate_limit_per_minute,
+        max_active_users=plan.max_active_users, **extra,
     )
 
 
@@ -174,6 +177,11 @@ def resolve_entitlement(
     base = {"organization_id": org.id, "account_type": org.account_type}
 
     if getattr(settings, "deployment_mode", "cloud") == "self_host":  # community edition: nothing below applies
+        from app.core.edition import current_edition
+
+        edition = current_edition(settings, now=now)  # licença válida/em carência => enterprise (T11)
+        if edition.mode == "enterprise" and edition.license is not None:
+            return _from_plan(enterprise_plan(settings, edition.license), source="enterprise", max_members=None, **base)
         return _from_plan(plan_for("community", settings), source="community", max_members=None, **base)
 
     comp = active_comp(session, org.id, now)
