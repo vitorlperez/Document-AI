@@ -1,6 +1,6 @@
 """Read-time hiding of stored derivatives that cite content the person can no longer read (ADR-0021 §8).
 
-Everything gravado (answers in history, notifications, automation results, followed-query baselines) carries a
+Everything gravado (answers in history) carries a
 *provenance*: the documents, folders and library nodes it came from. It is checked against the person's CURRENT
 access on every read; nothing here writes. A derivative is visible only if EVERY source is still readable:
 a mixed answer cannot be partially rewritten without inventing text, so the whole item is hidden.
@@ -58,7 +58,7 @@ def provenance_from_data(data: object) -> Provenance:
 
 
 def provenance_from_citations(citations: object) -> Provenance:
-    """Documents named by a stored ``citations`` list (answer response, notification data, automation result)."""
+    """Documents named by a stored ``citations`` list (answer response)."""
     documents = [item.get("document_id") for item in citations if isinstance(item, dict)] \
         if isinstance(citations, list) else []
     return Provenance(document_ids=_uuids(documents))
