@@ -1,4 +1,6 @@
 # Proxy reverso do profile "proxy". O X-Real-IP do cliente é SOBRESCRITO aqui: o frontend o assina para a API.
+# SITE_ADDRESS vazio é barrado no command do serviço proxy (docker-compose.yml); sem isso o Caddy cairia em :80 HTTP.
+# Atrás de CDN: ver docs/self-host/README.md (seção 3) para trusted_proxies + trusted_proxies_strict + {client_ip}.
 {$SITE_ADDRESS} {
 	reverse_proxy frontend:3000 {
 		header_up X-Real-IP {remote_host}

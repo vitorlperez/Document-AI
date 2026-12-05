@@ -49,13 +49,27 @@ Por padrão API e frontend publicam só em `127.0.0.1`. Duas opções:
 
 - **Proxy incluído (Caddy, TLS automático):** no `.env`, `SITE_ADDRESS=arquivio.example.com` e
   `PUBLIC_APP_URL=https://arquivio.example.com`; depois `docker compose --profile proxy up -d`. Portas 80/443 abertas. `SITE_ADDRESS` é obrigatório nesse profile
-  (sem default, para não servir o login em HTTP puro).
+  (vazio => o proxy recusa subir com mensagem clara, para não servir o login em HTTP puro); sem o profile, ele é ignorado.
+  `http://localhost` é só para teste em máquina local, não para servidor público.
 - **Seu próprio proxy (nginx, Traefik...):** encaminhe para `127.0.0.1:${WEB_PORT}` e defina `X-Real-IP` com o IP do
   cliente, descartando o valor que vier da internet (`proxy_set_header X-Real-IP $remote_addr;`).
 
 - **Atrás de um CDN/balanceador (Cloudflare etc.):** o `{remote_host}` do Caddy passa a ser o IP do CDN e todos os usuários
-  dividem o mesmo limite de login. No `Caddyfile`, declare os IPs do CDN em `servers { trusted_proxies static <CIDRs> }`
-  (bloco global) e troque `X-Real-IP {remote_host}` por `X-Real-IP {client_ip}`.
+  dividem o mesmo limite de login. No `Caddyfile`, adicione o bloco global abaixo (no topo, antes do site) com as faixas
+  **oficiais** do CDN e troque `X-Real-IP {remote_host}` por `X-Real-IP {client_ip}`:
+
+  ```caddyfile
+  {
+  	servers {
+  		trusted_proxies static <CIDRs-do-CDN>
+  		trusted_proxies_strict
+  	}
+  }
+  ```
+
+  `trusted_proxies_strict` é obrigatório: sem ele o Caddy usa o IP mais à esquerda do `X-Forwarded-For`, que o cliente
+  controla (o CDN apenas acrescenta o dele), e qualquer um forja o IP e escapa do limite de login. No modo estrito o Caddy
+  percorre o cabeçalho da direita para a esquerda, pulando só IPs confiáveis. Não confie em faixas além das do CDN.
 
 Sem esse proxy o login responde `503 Trusted ingress is unavailable`. Nunca publique o frontend direto na internet.
 
