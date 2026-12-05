@@ -25,6 +25,20 @@ O MCP `search`, `/v1/search` e `/organizations/{id}/search` usam `RetrievalServi
 - Wrapper IMMUTABLE de `unaccent` aplicado em cada consulta: função "mentirosa" e regra duplicada no Python.
 - Juiz LLM ou embedder por hashing no golden set: R1 é a régua sem LLM.
 
+## Calibração do piso semântico e cobrança de cota
+
+`VECTOR_MIN_SIMILARITY = 0,31` (cosseno, `text-embedding-3-small`), medido no cache de embeddings reais do golden set (`tests/eval/search_gold/embeddings.json`, 72 vetores):
+
+| grupo | cosseno | leitura |
+|---|---|---|
+| `negative` (8 consultas fora do domínio), maior similaridade com qualquer documento | 0,201 a 0,289 | tudo abaixo do piso |
+| `semantic` (9 consultas), similaridade com o alvo | 0,327 (pior, "plataforma fora do ar") a 0,599 | tudo acima do piso |
+| "feijoada completa" → `cardapio` (`semantic`) | 0,505 | vizinho tópico legítimo, fixado como caso que deve aparecer |
+
+Margens: 0,021 sobre o maior negativo e 0,017 sob o pior semântico, estreitas por serem poucos casos e um só modelo. O piso foi calibrado no mesmo conjunto que o gate usa, então o gate pega falso positivo fora do domínio, mas não near-miss dentro do domínio. Revalidar ao trocar o modelo de embedding ou ao mudar o corpus (`scripts/search_gold_embed.py`).
+
+A cobrança de cota roda em transação própria com `lock_timeout` de 400 ms, dentro do mesmo orçamento de 2 s do embedding: a linha de uso é segurada pelo chat e pela ingestão durante a requisição inteira, e a busca não pode esperar por ela. Erro de banco na cobrança ou no top-K vetorial (savepoint) vira fallback lexical, com log `search_hybrid_fallback reason=<classe>` sem o texto da consulta.
+
 ## Plano B sem `unaccent` (gate operacional antes do merge)
 
 No Railway: `SELECT name FROM pg_available_extensions WHERE name='unaccent';` e `SELECT has_database_privilege(current_user, current_database(), 'CREATE');`. Extensão é *trusted* desde o PG13. Se indisponível, trocar só a expressão por `public.arquivio_fold(text)` (`translate` IMMUTABLE, Latin-1) mantendo coluna, trigger, backfill e fallback; trocar depois do backfill exige refazê-lo.

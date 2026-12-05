@@ -234,5 +234,19 @@
   "query": "orquestra sinfônica",
   "expected": [],
   "tag": "negative"
+ },
+ {
+  "id": "s9",
+  "query": "feijoada completa",
+  "expected": [
+   "cardapio"
+  ],
+  "tag": "semantic"
+ },
+ {
+  "id": "n3",
+  "query": "dinossauro jurássico fóssil",
+  "expected": [],
+  "tag": "negative"
  }
 ]
