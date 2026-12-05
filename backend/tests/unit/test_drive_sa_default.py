@@ -5,6 +5,7 @@ O padrão vale em todo componente que carrega Settings; a chave só é exigida n
 
 import pytest
 from cryptography.fernet import Fernet
+from pydantic import ValidationError
 
 from app.core.config import Settings
 
@@ -61,3 +62,14 @@ def test_explicito_vence_pela_variavel_de_ambiente(monkeypatch):
 def test_self_host_explicito_true_sem_chave_fernet_continua_valueerror():
     with pytest.raises(ValueError, match="GOOGLE_SA_KEY_ENCRYPTION_KEY is required"):
         make(google_drive_sa_enabled=True, **SELF_HOST).require_sa_key()
+
+
+def test_chave_fernet_invalida_recusa_o_settings():
+    with pytest.raises(ValidationError, match="Fernet key"):
+        make(google_sa_key_encryption_key="not-a-fernet-key")
+
+
+def test_chave_dos_robos_igual_a_do_oauth_google_recusa_o_settings():
+    key = fernet()
+    with pytest.raises(ValidationError, match="dedicated encryption key"):
+        make(google_sa_key_encryption_key=key, google_token_encryption_key=key)

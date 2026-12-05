@@ -67,6 +67,15 @@ def test_worker_boots_when_robots_are_off_or_the_key_is_set(monkeypatch, overrid
     assert not [result for _, result in responses if isinstance(result, Exception)]
 
 
+def test_worker_boot_stops_on_invalid_settings_without_printing_values(monkeypatch):
+    bad_key = "not-a-fernet-key-do-not-print"
+    monkeypatch.setattr(tasks, "get_settings", lambda: make(google_sa_key_encryption_key=bad_key))
+    with pytest.raises(SystemExit) as stopped:
+        signals.worker_init.send(sender=None)
+    assert "validation error for Settings" in str(stopped.value)
+    assert bad_key not in str(stopped.value)
+
+
 def _spy_provider(monkeypatch, module) -> list:
     built = []
 

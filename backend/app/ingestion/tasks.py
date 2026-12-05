@@ -113,10 +113,9 @@ def create_celery_app(settings: Settings) -> Celery:
 
 @worker_init.connect
 def check_worker_secrets(**_):
-    """Stop the worker (not Beat) at boot when robot Drive is on without its key."""
-    settings = get_settings()
+    """Stop the worker (not Beat) at boot on invalid Settings or robot Drive without its key."""
     try:
-        settings.require_sa_key()
+        get_settings().require_sa_key()
     except ValueError as error:
         # Celery logs and swallows exceptions from signal receivers; only SystemExit stops the boot.
         raise SystemExit(str(error)) from None
