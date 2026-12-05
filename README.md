@@ -75,7 +75,7 @@ Copy `.env.example` to `.env` and add credentials only for the integrations you 
 | `OPENAI_API_KEY` | Enables AI-assisted questions and semantic capabilities |
 | `AGENT_TOOLS_ENABLED` | Enables the bounded document-agent tool loop. The local Docker Compose stack defaults this to `true`; set it to `false` explicitly to use the legacy cited-question path. The application default remains `false` outside Compose. |
 | `AGENT_MAX_TOOL_RESULT_BYTES` / `AGENT_MAX_SECONDS` | Bounds the agent: defaults are 48 KB of serialized catalog results and 25 seconds for the whole request |
-| `AGENT_INTENT_TIMEOUT_SECONDS` | Default `4`. Time the intent classifier may take; past it (or on invalid output) the request is answered by a cited relevance search over the attached scope. The agent flow is described in [docs/agent-flow.md](docs/agent-flow.md); measure it with `python -m app.knowledge.intent_eval` (classifier only, needs `OPENAI_API_KEY`) and `python -m app.knowledge.agent_eval` (end to end, needs the database) |
+| `AGENT_INTENT_TIMEOUT_SECONDS` | Default `8`. Time the intent classifier may take; past it (or on invalid output) the request is answered by a cited relevance search over the attached scope. The agent flow is described in [docs/agent-flow.md](docs/agent-flow.md); measure it with `python -m app.knowledge.intent_eval` (classifier only, needs `OPENAI_API_KEY`) and `python -m app.knowledge.agent_eval` (end to end, needs the database) |
 | `AGENT_PLANNER_MODEL` / `AGENT_SYNTHESIS_MODEL` | Classifier and synthesis models; defaults `gpt-5-nano` and `gpt-5-mini` |
 | `GOOGLE_OAUTH_CLIENT_ID` / `GOOGLE_OAUTH_CLIENT_SECRET` | Enables Google Drive connection and sync |
 | `GOOGLE_TOKEN_ENCRYPTION_KEY` | Encrypts stored Google OAuth tokens |
