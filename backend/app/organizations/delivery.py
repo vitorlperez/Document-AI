@@ -235,7 +235,3 @@ def build_invitation_delivery(settings) -> InvitationDeliveryPort:
         key = settings.resend_api_key.get_secret_value() if settings.resend_api_key else None
         return ResendInvitationDelivery(api_key=key, from_email=settings.invitation_from_email)
     return EmailInvitationDelivery(build_email_delivery(settings))
-
-
-def email_delivery_from_settings(settings) -> EmailDeliveryPort:
-    return build_email_delivery(settings)

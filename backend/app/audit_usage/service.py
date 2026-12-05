@@ -1,4 +1,4 @@
-"""Tenant-scoped saved-query ownership and monthly cost guardrails."""
+"""Monthly usage/cost guardrails."""
 
 from datetime import UTC, date, datetime
 
