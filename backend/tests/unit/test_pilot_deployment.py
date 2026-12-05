@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core.config import Settings
+from tests.cloud_sdk_marks import requires_workos
 
 
 def _options_request(monkeypatch: pytest.MonkeyPatch, origin: str):
@@ -30,6 +31,7 @@ def _options_request(monkeypatch: pytest.MonkeyPatch, origin: str):
         )
 
 
+@requires_workos
 def test_pilot_api_allows_only_configured_browser_origin(monkeypatch: pytest.MonkeyPatch) -> None:
     response = _options_request(monkeypatch, "https://app.example.com")
 
@@ -38,6 +40,7 @@ def test_pilot_api_allows_only_configured_browser_origin(monkeypatch: pytest.Mon
     assert response.headers["access-control-allow-credentials"] == "true"
 
 
+@requires_workos
 def test_pilot_api_rejects_other_browser_origin(monkeypatch: pytest.MonkeyPatch) -> None:
     response = _options_request(monkeypatch, "https://untrusted.example.com")
 

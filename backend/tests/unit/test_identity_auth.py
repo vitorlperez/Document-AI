@@ -9,12 +9,17 @@ from app.identity.auth import (
     AuthenticationUnavailable,
     IdentityService,
     VerifiedIdentity,
-    WorkOSAuthKitGateway,
     canonical_email,
     hash_secret,
     workos_session_id,
 )
 from app.identity.models import AuthIdentity, User, UserSession
+from tests.cloud_sdk_marks import requires_workos
+
+try:
+    from app.identity.auth import WorkOSAuthKitGateway
+except ImportError:  # SDK workos (extra [cloud]) ausente: núcleo self-host
+    WorkOSAuthKitGateway = None  # type: ignore[assignment,misc]
 
 
 class FakeSession:
@@ -48,6 +53,7 @@ def test_canonical_email_and_hash_are_deterministic() -> None:
     assert hash_secret("opaque-secret") != "opaque-secret"
 
 
+@requires_workos
 def test_unconfigured_workos_gateway_fails_without_network() -> None:
     gateway = WorkOSAuthKitGateway(api_key=None, client_id=None, redirect_uri=None)
 
@@ -147,6 +153,7 @@ def test_workos_session_id_reads_only_a_well_formed_session_claim() -> None:
     assert workos_session_id(None) is None
 
 
+@requires_workos
 @pytest.mark.parametrize("operation", ["authenticate_password"])
 def test_password_gateway_uses_workos_sdk_and_verified_subject(monkeypatch, operation):
     from types import SimpleNamespace
@@ -163,6 +170,7 @@ def test_password_gateway_uses_workos_sdk_and_verified_subject(monkeypatch, oper
 
 
 
+@requires_workos
 @pytest.mark.parametrize("code,expected", [("email_verification_required", "PendingEmailVerification"), ("mfa_challenge", "HostedAuthenticationRequired"), ("sso_required", "HostedAuthenticationRequired")])
 def test_password_gateway_handles_provider_challenges(monkeypatch, code, expected):
     from types import SimpleNamespace
@@ -176,6 +184,7 @@ def test_password_gateway_handles_provider_challenges(monkeypatch, code, expecte
     assert type(result).__name__ == expected
 
 
+@requires_workos
 def test_password_gateway_rejects_unverified_identity(monkeypatch):
     from types import SimpleNamespace
     gateway = WorkOSAuthKitGateway(api_key="test", client_id="client_test", redirect_uri="http://callback.test")
@@ -185,6 +194,7 @@ def test_password_gateway_rejects_unverified_identity(monkeypatch):
         gateway.authenticate_password(email="person@example.test", password="test-password", ip_address=None, user_agent=None)
 
 
+@requires_workos
 def test_password_gateway_does_not_leak_sdk_errors(monkeypatch):
     from types import SimpleNamespace
 
@@ -201,6 +211,7 @@ def test_password_gateway_does_not_leak_sdk_errors(monkeypatch):
     assert "test-password" not in str(error.value)
 
 
+@requires_workos
 def test_registration_stores_no_password_and_requests_ownership_link(monkeypatch):
     from types import SimpleNamespace
     gateway = WorkOSAuthKitGateway(api_key="test", client_id="client", redirect_uri="http://callback.test")
@@ -211,6 +222,7 @@ def test_registration_stores_no_password_and_requests_ownership_link(monkeypatch
     assert calls == [("create", {"email": "person@example.test", "ip_address": "198.51.100.10", "user_agent": "test"}), ("reset", {"email": "person@example.test"})]
 
 
+@requires_workos
 def test_existing_registration_returns_same_result_without_overwriting_credentials(monkeypatch):
     from types import SimpleNamespace
     gateway = WorkOSAuthKitGateway(api_key="test", client_id="client", redirect_uri="http://callback.test")
@@ -221,6 +233,7 @@ def test_existing_registration_returns_same_result_without_overwriting_credentia
     assert calls == [{"email": "existing@example.test"}]
 
 
+@requires_workos
 @pytest.mark.parametrize("operation,kwargs", [
     ("authenticate_password", {"email": "person@example.test", "password": "test", "ip_address": None, "user_agent": None}),
     ("verify_email", {"token": "secret", "code": "123456", "ip_address": None, "user_agent": None}),
@@ -244,6 +257,7 @@ def test_workos_429_is_rate_limited_without_provider_details(monkeypatch, operat
     assert "private" not in str(error.value)
 
 
+@requires_workos
 def test_workos_retry_after_is_preserved(monkeypatch):
     from types import SimpleNamespace
 

@@ -6,6 +6,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import Settings
 from app.core.database import database_is_ready
+from tests.cloud_sdk_marks import requires_workos
 
 
 class ListHandler(logging.Handler):
@@ -31,6 +32,7 @@ def event_record(handler: ListHandler, event: str) -> logging.LogRecord:
     return records[0]
 
 
+@requires_workos
 def test_health_request_emits_structured_request_record(monkeypatch) -> None:
     client = make_application(monkeypatch)
     handler = ListHandler()
@@ -50,6 +52,7 @@ def test_health_request_emits_structured_request_record(monkeypatch) -> None:
     assert record.elapsed_ms >= 0
 
 
+@requires_workos
 def test_readiness_emits_structured_result_and_duration(monkeypatch) -> None:
     make_application(monkeypatch)
     handler = ListHandler()

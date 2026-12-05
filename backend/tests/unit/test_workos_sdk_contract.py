@@ -5,6 +5,9 @@ import json
 
 import httpx
 import pytest
+
+pytest.importorskip("workos")  # extra [cloud]
+
 from workos import WorkOSClient
 
 from app.identity.auth import (

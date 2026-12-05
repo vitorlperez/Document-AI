@@ -5,6 +5,7 @@ from pydantic import ValidationError
 
 from app.core.config import Settings
 from app.identity.gateway import build_auth_gateway
+from tests.cloud_sdk_marks import requires_workos
 
 DB = "postgresql+psycopg://test:test@localhost/test"
 PROXY = {"auth_proxy_secret": "test-only-proxy-secret-at-least-32-chars", "auth_trusted_proxy_cidrs": "10.0.0.0/8"}
@@ -97,6 +98,7 @@ def test_api_gateway_local_accepts_a_32_byte_secret_key_and_hides_it(settings_kw
     assert GOOD_KEY not in repr(settings)
 
 
+@requires_workos
 def test_api_gateway_workos_does_not_need_a_secret_key():
     assert build_auth_gateway(make()).provider == "workos"
 
