@@ -1,0 +1,7 @@
+# Proxy reverso do profile "proxy". O X-Real-IP do cliente é SOBRESCRITO aqui: o frontend o assina para a API.
+{$SITE_ADDRESS::80} {
+	reverse_proxy frontend:3000 {
+		header_up X-Real-IP {remote_host}
+		header_up -X-Forwarded-For
+	}
+}
