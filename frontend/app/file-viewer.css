@@ -7,6 +7,10 @@
   .chat-workspace > .workspace-panels { grid-template-columns: var(--tools-sidebar-width) minmax(0, 1fr) var(--file-viewer-col, 0px); }
   .chat-workspace > .workspace-panels.file-viewer-open { transition-duration: var(--motion-medium); }
   .chat-workspace > .workspace-panels .file-viewer-slot { grid-column: 3; }
+  /* Biblioteca: mesmo painel docado ao lado da lista (o grid da Biblioteca ganha a terceira trilha só com o visualizador aberto). */
+  .library-panels.file-viewer-open { grid-template-columns: 240px minmax(0, 1fr) var(--file-viewer-col, 0px); }
+  .library-panels.library-collapsed.file-viewer-open { grid-template-columns: 60px minmax(0, 1fr) var(--file-viewer-col, 0px); }
+  .library-panels > .file-viewer-slot { grid-column: 3; }
   .file-viewer-slot[data-state="closing"] .file-viewer { pointer-events: none; }
   body.fv-resizing { cursor: col-resize; user-select: none; }
   body.fv-resizing .chat-workspace > .workspace-panels { transition: none; }
