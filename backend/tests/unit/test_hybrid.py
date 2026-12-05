@@ -3,6 +3,7 @@ import logging
 
 import pytest
 from sqlalchemy import create_engine, select
+from sqlalchemy.exc import TimeoutError as SQLTimeoutError
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -110,6 +111,7 @@ def test_similarity_floor_drops_weak_semantic_candidates(factory):
 
 @pytest.mark.parametrize("error", [
     AIProviderUnavailable("no key"), UsageLimitExceeded(), ValueError("bad"), KeyError("k"), TypeError("t"),
+    SQLTimeoutError("QueuePool limit of size 2 overflow 0 reached"),
 ])
 def test_embedder_failures_fall_back_to_lexical_without_leaking(factory, error):
     tenant = _tenant(factory, "A", "x")
@@ -197,3 +199,13 @@ def test_embedding_runs_under_a_two_second_deadline_that_also_covers_the_charge(
     _search(factory, tenant, (DeadlineEmbedder(), {"meter": SlowMeter()}), "aluguel")
     assert seen["deadline"] == pytest.approx(seen["before_charge"] + hybrid.EMBED_TIMEOUT_SECONDS, abs=0.02)
     assert hybrid.EMBED_TIMEOUT_SECONDS == 2.0 and _REQUEST_DEADLINE.get() is None  # restored after the call
+
+
+def test_pool_timeout_in_the_meter_falls_back_to_lexical_and_never_embeds(factory):
+    tenant = _tenant(factory, "A")
+    with factory.begin() as session:
+        lexical = _doc(session, tenant, "lex", "aluguel mensal", [1.0, 0.0])
+    embedder = Embedder()
+    meter = Meter(error=SQLTimeoutError("QueuePool limit of size 2 overflow 0 reached, connection timed out"))
+    hits = _search(factory, tenant, (embedder, {"meter": meter}), "aluguel")
+    assert [h.document_id for h in hits] == [lexical] and embedder.calls == []

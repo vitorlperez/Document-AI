@@ -214,3 +214,38 @@ def test_vector_query_failure_falls_back_without_poisoning_the_session(engine): 
         hits = retriever.search(scope=principal.scope, user_id=tenant.user_id, query="aluguel", selection=selection)
         assert [hit.document_id for hit in hits] == [tenant.document_id]
         assert session.execute(select(DocumentChunk.id).limit(1)).first() is not None  # session still usable
+
+
+def test_concurrent_searches_on_a_saturated_main_pool_all_return_fast(engine):  # noqa: F811
+    """N searches hold all N main-pool connections while charging; the meter must not need a second one."""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    seeding = sessionmaker(bind=engine, expire_on_commit=False)
+    tenant = _quota_tenant(seeding)
+    with seeding.begin() as session:
+        _semantic_only_doc(session, tenant)
+    workers = 4
+    small = create_engine(engine.url, pool_size=workers, max_overflow=0, pool_timeout=5)  # the "main" pool
+    factory = sessionmaker(bind=small, expire_on_commit=False)
+    barrier = Barrier(workers)
+
+    def one_search(_):
+        with factory() as session:
+            session.execute(select(1))  # holds a main-pool connection, like every request
+            barrier.wait(timeout=5)  # all N connections are now taken
+            principal = Principal(tenant.organization_id, tenant.user_id, "api_key", ALL_SCOPES)
+            selection = ScopedAccess(session, principal).selection(None)
+            hits = HybridRetriever(session, Embedder(vec(0))).search(
+                scope=principal.scope, user_id=tenant.user_id, query="aluguel", selection=selection)
+            return {hit.document_id for hit in hits}
+
+    try:
+        started = time.monotonic()
+        with ThreadPoolExecutor(workers) as pool:
+            results = list(pool.map(one_search, range(workers)))
+        elapsed = time.monotonic() - started
+    finally:
+        small.dispose()
+    assert elapsed < 2.0, elapsed
+    assert all(tenant.document_id in found for found in results)  # lexical at least; hybrid when the charge got through

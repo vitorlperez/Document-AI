@@ -7,11 +7,12 @@ A document is its best chunk (max RRF, never the sum). Without an embedder, quot
 import logging
 import math
 import time
+import weakref
 from typing import Protocol
 from uuid import UUID
 
-from sqlalchemy import literal, select, text
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy import Engine, create_engine, literal, select, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.audit_usage.service import UsageLimitExceeded, UsageService
@@ -39,6 +40,7 @@ logger = logging.getLogger("document_intelligence.search")
 RRF_K = 60
 MIN_CANDIDATE_DEPTH = 50  # chunks per side: max(50, lexical depth)
 EMBED_TIMEOUT_SECONDS = 2.0  # total budget of the semantic side: quota charge + embedding
+METER_POOL_TIMEOUT_SECONDS = 0.3  # waiting for a connection of the meter's own small pool
 METER_LOCK_TIMEOUT_MS = 400  # the quota row is shared with chat and sync, which hold it for a whole request
 QUERY_EMBED_CHARS = 500
 # Floor of the semantic candidate (cosine, text-embedding-3-small). Calibrated on the golden set's real embeddings:
@@ -48,8 +50,8 @@ QUERY_EMBED_CHARS = 500
 VECTOR_MIN_SIMILARITY = 0.31
 
 _FALLBACK_ERRORS = (
-    AIProviderUnavailable, UsageLimitExceeded, ValueError, KeyError, TypeError, IndexError, DBAPIError,
-)  # DBAPIError: lock timeout / database failure on the quota row or the vector query
+    AIProviderUnavailable, UsageLimitExceeded, ValueError, KeyError, TypeError, IndexError, SQLAlchemyError,
+)  # SQLAlchemyError: lock timeout, pool timeout or database failure on the quota row or the vector query
 
 
 class QueryEmbedder(Protocol):
@@ -62,11 +64,32 @@ class UsageMeter(Protocol):
         ...
 
 
+_METER_ENGINES: "weakref.WeakKeyDictionary[Engine, Engine]" = weakref.WeakKeyDictionary()
+
+
+def _meter_bind(bind):
+    """PostgreSQL: a small engine of the meter's own, so the quota charge never competes for the main pool.
+
+    A search already holds one main-pool connection while it charges; N concurrent searches on a pool of N would
+    otherwise wait ``pool_timeout`` (30 s) for a second one. Created once per main engine, same URL, no overflow,
+    short waits. Other dialects (SQLite tests) keep the given bind, since a second engine would be another database.
+    """
+    if bind.dialect.name != "postgresql" or not isinstance(bind, Engine):
+        return bind
+    engine = _METER_ENGINES.get(bind)
+    if engine is None:
+        engine = _METER_ENGINES[bind] = create_engine(
+            bind.url, pool_size=2, max_overflow=0, pool_timeout=METER_POOL_TIMEOUT_SECONDS, pool_pre_ping=True,
+            connect_args={"connect_timeout": 1},
+        )
+    return engine
+
+
 class TransactionalUsageMeter:
     """Charges ``embedding_tokens`` in its own committed transaction (the MCP session never commits)."""
 
     def __init__(self, session: Session):
-        self.bind = session.get_bind()
+        self.bind = _meter_bind(session.get_bind())
 
     def charge(self, *, scope: OrganizationScope, tokens: int) -> None:
         with Session(bind=self.bind) as own:
