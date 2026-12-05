@@ -174,3 +174,26 @@ def test_semantic_side_never_crosses_tenants(factory):
     with factory.begin() as session:
         _doc(session, b, "foreign", "assunto de B", [1.0, 0.0])
     assert _search(factory, a, (Embedder(), {"meter": Meter()}), "assunto") == []
+
+
+def test_embedding_runs_under_a_two_second_deadline_that_also_covers_the_charge(factory):
+    import time
+
+    from app.knowledge.openai_provider import _REQUEST_DEADLINE
+
+    tenant = _tenant(factory, "A")
+    seen: dict[str, float | None] = {}
+
+    class SlowMeter(Meter):
+        def charge(self, *, scope, tokens):
+            seen["before_charge"] = time.monotonic()
+            time.sleep(0.05)  # the charge spends part of the same budget
+
+    class DeadlineEmbedder(Embedder):
+        def embed(self, *, texts):
+            seen["deadline"] = _REQUEST_DEADLINE.get()
+            return super().embed(texts=texts)
+
+    _search(factory, tenant, (DeadlineEmbedder(), {"meter": SlowMeter()}), "aluguel")
+    assert seen["deadline"] == pytest.approx(seen["before_charge"] + hybrid.EMBED_TIMEOUT_SECONDS, abs=0.02)
+    assert hybrid.EMBED_TIMEOUT_SECONDS == 2.0 and _REQUEST_DEADLINE.get() is None  # restored after the call

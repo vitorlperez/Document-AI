@@ -1,6 +1,10 @@
 """HybridRetriever on real PostgreSQL: pgvector top-K, tenant boundary and Space (folder grant) boundary."""
+import logging
+import time
+from datetime import UTC, datetime, timedelta
+
 import pytest
-from sqlalchemy import create_engine, update
+from sqlalchemy import Integer, cast, create_engine, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 import app.audit_usage.models
@@ -9,12 +13,18 @@ import app.notifications.models  # noqa: F401
 from app.access.models import ALL_SCOPES
 from app.access.principal import Principal
 from app.access.scope import ScopedAccess
+from app.audit_usage.models import UsageRecord
+from app.audit_usage.service import UsageService
 from app.core.models import Base
+from app.core.scoping import OrganizationScope
 from app.core.vector import EMBEDDING_DIMENSIONS
+from app.knowledge import hybrid
 from app.knowledge.hybrid import HybridRetriever
-from app.knowledge.models import DocumentChunk
+from app.knowledge.models import Document, DocumentChunk
+from app.knowledge.questions import EMBEDDING_MODEL
 from app.knowledge.retrieval import RetrievalService
 from app.library.service import LibraryService
+from app.organizations.models import Organization
 from tests.access_helpers import seed_tenant
 from tests.fts_helpers import install_fts_schema, uninstall_fts_schema
 from tests.integration.test_pgvector_search import engine  # noqa: F401
@@ -94,3 +104,113 @@ def test_semantic_side_respects_space_folder_grants(session):
     outside = retriever.search(
         scope=tree.scope, user_id=tree.world.users["daniel"], query="algo sem palavra em comum", selection=outsider)
     assert not {hit.title for hit in outside} & {"c2026.pdf", "balanco.pdf", "solto.pdf"}  # nothing from the tree
+
+
+def _quota_tenant(factory, *, read_only: bool = False):
+    """Tenant with a lexical doc ("aluguel") and a semantic-only doc, both embedded on axis 0."""
+    tenant = seed_tenant(factory, "Q", "contrato de aluguel mensal")
+    with factory.begin() as session:
+        session.execute(update(DocumentChunk).values(embedding=vec(0)))
+        days = timedelta(days=-5) if read_only else timedelta(days=5)
+        values = {"trial_ends_at": datetime.now(UTC) + days}
+        if read_only:
+            values["entitlement_source"] = "trial"
+        session.execute(update(Organization).where(Organization.id == tenant.organization_id).values(**values))
+    return tenant
+
+
+def _hybrid_search(factory, tenant, query, *, rollback_after=True):
+    with factory() as session:
+        principal = Principal(tenant.organization_id, tenant.user_id, "api_key", ALL_SCOPES)
+        selection = ScopedAccess(session, principal).selection(None)
+        hits = HybridRetriever(session, Embedder(vec(0))).search(  # default meter: the real TransactionalUsageMeter
+            scope=principal.scope, user_id=tenant.user_id, query=query, selection=selection)
+        if rollback_after:
+            session.rollback()  # like the MCP session, which never commits
+        return hits
+
+
+def test_real_meter_commits_in_its_own_transaction_even_if_the_main_session_rolls_back(engine):  # noqa: F811
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    tenant = _quota_tenant(factory)
+    with factory.begin() as session:  # a second, semantic-only document
+        from tests.integration.test_hybrid_postgres import _semantic_only_doc
+        _semantic_only_doc(session, tenant)
+    hits = _hybrid_search(factory, tenant, "aluguel")
+    assert len(hits) == 2  # lexical + semantic-only: the semantic side answered
+    with factory() as session:
+        charged = session.scalar(select(UsageRecord.quantity).where(
+            UsageRecord.organization_id == tenant.organization_id, UsageRecord.metric == "embedding_tokens"))
+    assert charged and charged > 0
+
+
+def _semantic_only_doc(session, tenant):
+    document = Document(
+        organization_id=tenant.organization_id, workspace_folder_id=tenant.folder_id, external_file_id="sem",
+        name="sem.pdf", mime_type="application/pdf", source_url="https://x.test/sem", content_hash="d" * 64,
+        processing_version="v1", index_status="indexed")
+    session.add(document)
+    session.flush()
+    session.add(DocumentChunk(
+        organization_id=tenant.organization_id, workspace_folder_id=tenant.folder_id, document_id=document.id,
+        position=0, text="locação residencial", search_text="locação residencial", embedding=vec(0),
+        embedding_model=EMBEDDING_MODEL))
+
+
+def test_read_only_organization_still_searches_lexically(engine):  # noqa: F811
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    tenant = _quota_tenant(factory, read_only=True)
+    with factory.begin() as session:
+        _semantic_only_doc(session, tenant)
+    hits = _hybrid_search(factory, tenant, "aluguel")
+    assert [hit.document_id for hit in hits] == [tenant.document_id]  # quota refused: lexical only, no error
+    with factory() as session:
+        assert session.scalar(select(UsageRecord.quantity).where(UsageRecord.organization_id == tenant.organization_id)) is None
+
+
+def test_quota_row_held_by_another_transaction_falls_back_to_lexical_fast(engine):  # noqa: F811
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    tenant = _quota_tenant(factory)
+    with factory.begin() as session:
+        _semantic_only_doc(session, tenant)
+    scope = OrganizationScope(tenant.organization_id)
+    with factory() as session:  # the month row must exist so the holder takes a real FOR UPDATE lock
+        UsageService(session).check_and_record(scope=scope, metric="embedding_tokens", increment=1)
+        session.commit()
+    holder = factory()
+    UsageService(holder).check_and_record(scope=scope, metric="embedding_tokens", increment=1)  # like chat/sync mid-request
+    records: list[logging.LogRecord] = []
+    handler = logging.Handler()
+    handler.emit = records.append
+    hybrid.logger.addHandler(handler)
+    try:
+        started = time.monotonic()
+        hits = _hybrid_search(factory, tenant, "aluguel")
+        elapsed = time.monotonic() - started
+    finally:
+        hybrid.logger.removeHandler(handler)
+        holder.rollback()
+        holder.close()
+    assert elapsed < 1.0, elapsed
+    assert [hit.document_id for hit in hits] == [tenant.document_id]  # lexical only, no 500
+    assert [record.getMessage() for record in records] == ["search_hybrid_fallback reason=OperationalError"]
+
+
+def test_vector_query_failure_falls_back_without_poisoning_the_session(engine):  # noqa: F811
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    tenant = _quota_tenant(factory)
+    with factory.begin() as session:
+        _semantic_only_doc(session, tenant)
+
+    class Broken:
+        def top(self, session, *, filters, question_embedding, limit):
+            session.execute(select(DocumentChunk.id).where(cast(DocumentChunk.text, Integer) > 0))
+            return {}
+
+    with factory() as session:
+        principal = Principal(tenant.organization_id, tenant.user_id, "api_key", ALL_SCOPES)
+        selection = ScopedAccess(session, principal).selection(None)
+        retriever = HybridRetriever(session, Embedder(vec(0)), similarity=Broken(), meter=FreeMeter())
+        hits = retriever.search(scope=principal.scope, user_id=tenant.user_id, query="aluguel", selection=selection)
+        assert [hit.document_id for hit in hits] == [tenant.document_id]
+        assert session.execute(select(DocumentChunk.id).limit(1)).first() is not None  # session still usable

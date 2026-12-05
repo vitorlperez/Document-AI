@@ -10,7 +10,8 @@ import time
 from typing import Protocol
 from uuid import UUID
 
-from sqlalchemy import literal, select
+from sqlalchemy import literal, select, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.audit_usage.service import UsageLimitExceeded, UsageService
@@ -37,7 +38,8 @@ logger = logging.getLogger("document_intelligence.search")
 
 RRF_K = 60
 MIN_CANDIDATE_DEPTH = 50  # chunks per side: max(50, lexical depth)
-EMBED_TIMEOUT_SECONDS = 2.0
+EMBED_TIMEOUT_SECONDS = 2.0  # total budget of the semantic side: quota charge + embedding
+METER_LOCK_TIMEOUT_MS = 400  # the quota row is shared with chat and sync, which hold it for a whole request
 QUERY_EMBED_CHARS = 500
 # Floor of the semantic candidate (cosine, text-embedding-3-small). Calibrated on the golden set's real embeddings:
 # every `semantic` case scores >= 0.327 against its target and every `negative` query stays <= 0.289 against the
@@ -45,7 +47,9 @@ QUERY_EMBED_CHARS = 500
 # cannot be separated by any floor; that is what the lexical side and the ranking are for.
 VECTOR_MIN_SIMILARITY = 0.31
 
-_FALLBACK_ERRORS = (AIProviderUnavailable, UsageLimitExceeded, ValueError, KeyError, TypeError, IndexError)
+_FALLBACK_ERRORS = (
+    AIProviderUnavailable, UsageLimitExceeded, ValueError, KeyError, TypeError, IndexError, DBAPIError,
+)  # DBAPIError: lock timeout / database failure on the quota row or the vector query
 
 
 class QueryEmbedder(Protocol):
@@ -66,6 +70,8 @@ class TransactionalUsageMeter:
 
     def charge(self, *, scope: OrganizationScope, tokens: int) -> None:
         with Session(bind=self.bind) as own:
+            if own.get_bind().dialect.name == "postgresql":  # SET LOCAL: never wait long on a row chat/sync is holding
+                own.execute(text("SELECT set_config('lock_timeout', :value, true)"), {"value": f"{METER_LOCK_TIMEOUT_MS}ms"})
             UsageService(own).check_and_record(scope=scope, metric="embedding_tokens", increment=tokens)
             own.commit()
 
@@ -101,12 +107,14 @@ class HybridRetriever:
         """Best chunks by meaning as rows (best first); ``[]`` on any fallback reason."""
         if self.embedder is None:
             return []
+        deadline = time.monotonic() + EMBED_TIMEOUT_SECONDS  # one budget for the charge and the embedding
         try:
             self.meter.charge(scope=scope, tokens=max(1, (len(query[:QUERY_EMBED_CHARS]) + 3) // 4))
-            with request_deadline(time.monotonic() + EMBED_TIMEOUT_SECONDS):
+            with request_deadline(deadline):
                 vector = self.embedder.embed(texts=[query[:QUERY_EMBED_CHARS]])[0]
             self._validate(vector)
-            return self._vector_rows(scope, selection, access, vector, depth=depth)
+            with self.session.begin_nested():  # a database error here must not poison the session the lexical side uses
+                return self._vector_rows(scope, selection, access, vector, depth=depth)
         except _FALLBACK_ERRORS as error:
             logger.warning("search_hybrid_fallback reason=%s", type(error).__name__)  # never the query text
             return []
