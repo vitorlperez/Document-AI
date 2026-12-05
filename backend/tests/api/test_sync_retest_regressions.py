@@ -18,22 +18,16 @@ from tests.api.test_multiscope_questions_api import ask, corpus  # noqa: F401
 from tests.api.test_text_search_api import search_api  # noqa: F401
 
 
-@pytest.mark.parametrize('scope', ['folder', 'organization', 'selection'])
+@pytest.mark.parametrize('scope', ['organization', 'selection'])
 def test_n03_queryable_folder_can_also_be_pending_with_explicit_partial(corpus, scope):  # noqa: F811
     client, factory, _, org_id, folders, _ = corpus
     with factory.begin() as session:
         session.get(WorkspaceFolder, folders['notion']).status = 'syncing'
-    if scope == 'folder':
-        response = client.post(
-            f"/workspace-folders/{folders['notion']}/questions?organization_id={org_id}",
-            json={'question': 'When does the campaign launch?'})
-        total = 1
-    else:
-        params = {'scope': scope}
-        if scope == 'selection':
-            params.update(providers=['notion'], mentions=[])
-        response = ask(client, org_id, **params)
-        total = 2 if scope == 'organization' else 1
+    params = {'scope': scope}
+    if scope == 'selection':
+        params.update(providers=['notion'], mentions=[])
+    response = ask(client, org_id, **params)
+    total = 2 if scope == 'organization' else 1
     assert response.status_code == 200
     assert response.json()['coverage'] == {
         'total_folders': total, 'eligible_folders': total, 'pending_folders': 1, 'partial': True,
@@ -41,22 +35,16 @@ def test_n03_queryable_folder_can_also_be_pending_with_explicit_partial(corpus, 
     assert response.json()['citations']
 
 
-@pytest.mark.parametrize('scope', ['folder', 'organization', 'selection'])
+@pytest.mark.parametrize('scope', ['organization', 'selection'])
 def test_n03_ready_folder_without_content_is_not_eligible_or_still_syncing(corpus, scope):  # noqa: F811
     client, factory, _, org_id, folders, _ = corpus
     with factory.begin() as session:
         session.query(DocumentChunk).filter_by(workspace_folder_id=folders['notion']).delete()
-    if scope == 'folder':
-        response = client.post(
-            f"/workspace-folders/{folders['notion']}/questions?organization_id={org_id}",
-            json={'question': 'When does the campaign launch?'})
-        total = 1
-    else:
-        params = {'scope': scope}
-        if scope == 'selection':
-            params.update(providers=['notion'], mentions=[])
-        response = ask(client, org_id, **params)
-        total = 2 if scope == 'organization' else 1
+    params = {'scope': scope}
+    if scope == 'selection':
+        params.update(providers=['notion'], mentions=[])
+    response = ask(client, org_id, **params)
+    total = 2 if scope == 'organization' else 1
     assert response.status_code == 200
     assert response.json()['coverage'] == {
         'total_folders': total, 'eligible_folders': total - 1, 'pending_folders': 0, 'partial': True,

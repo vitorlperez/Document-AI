@@ -36,7 +36,6 @@ from app.knowledge.presentation import (
     short_citation_excerpt as _short_citation_excerpt,  # noqa: F401 — compatibility alias
 )
 from app.knowledge.questions import AIProviderUnavailable, QuestionService
-from app.knowledge.search import SearchUnavailable, TextSearchService
 from app.library.service import LibraryService
 from app.library.tool_groups import tool_group
 from app.organizations.models import Membership
@@ -61,12 +60,6 @@ def _folder_denied(session: Session, organization_id: UUID, user_id: UUID) -> HT
     if member is None:
         return HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="not allowed")
     return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="workspace not found")
-
-
-class TextSearchInput(BaseModel):
-    query: str = Field(min_length=1, max_length=500)
-    page: int = Field(default=1, ge=1)
-    page_size: int = Field(default=20, ge=1, le=50)
 
 
 class QuestionMention(BaseModel):
@@ -291,77 +284,6 @@ def document_failures(
         }
         for row in rows
     ]
-
-
-@router.post("/workspace-folders/{workspace_folder_id}/search")
-def text_search(
-    workspace_folder_id: UUID,
-    organization_id: UUID,
-    payload: TextSearchInput,
-    user: User = Depends(current_user),
-    session: Session = Depends(database_session),
-) -> dict[str, object]:
-    try:
-        results = TextSearchService(session).search(
-            scope=OrganizationScope(organization_id),
-            user_id=user.id,
-            workspace_folder_id=workspace_folder_id,
-            query=payload.query,
-            page=payload.page,
-            page_size=payload.page_size,
-        )
-    except GoogleAccessDenied as error:
-        raise _folder_denied(session, organization_id, user.id) from error
-    except SearchUnavailable as error:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="folder is not ready") from error
-    except ValueError as error:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
-    return {
-        "items": [
-            {
-                "document_id": str(item.document_id),
-                "document_name": item.document_name,
-                "excerpt": item.excerpt,
-                "page_number": item.page_number,
-                "source_url": item.source_url,
-            }
-            for item in results.items
-        ],
-        "page": results.page,
-        "page_size": results.page_size,
-        "total": results.total,
-        "pages": results.pages,
-    }
-
-
-@router.post("/workspace-folders/{workspace_folder_id}/questions")
-def ask_question(
-    workspace_folder_id: UUID,
-    organization_id: UUID,
-    payload: QuestionInput,
-    request: Request,
-    user: User = Depends(current_user),
-    session: Session = Depends(database_session),
-) -> dict[str, object]:
-    if payload.scope != "folder":
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="folder scope is required")
-    try:
-        result = QuestionService(session, request.app.state.semantic_provider).ask(
-            scope=OrganizationScope(organization_id),
-            user_id=user.id,
-            workspace_folder_id=workspace_folder_id,
-            question=payload.question,
-        )
-    except GoogleAccessDenied as error:
-        raise _folder_denied(session, organization_id, user.id) from error
-    except AIProviderUnavailable as error:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="AI provider unavailable") from error
-    except UsageLimitExceeded:
-        session.rollback()
-        raise
-    except ValueError as error:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
-    return _serialize_question_result(result, include_provider=False)
 
 
 @router.post("/organizations/{organization_id}/questions")

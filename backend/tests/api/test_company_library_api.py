@@ -243,7 +243,7 @@ def test_admin_can_reprocess_and_remove_a_library_folder(api: tuple[TestClient, 
 
     reprocess = client.post(f"/library/nodes/{outer_id}/reprocess?organization_id={organization}")
     assert reprocess.status_code == 202
-    history = client.get(f"/library/manual-syncs?organization_id={organization}").json()["items"][0]
+    history = client.get(f"/library/sync-history?organization_id={organization}").json()["items"][0]
     assert history["mode"] == "incremental"
     assert reprocess.json()["documents"] == 1 and len(reprocess.json()["job_ids"]) == 1
     assert len(dispatched) == 1
@@ -254,7 +254,7 @@ def test_admin_can_reprocess_and_remove_a_library_folder(api: tuple[TestClient, 
         session.commit()
     everything = client.post(f"/library/nodes/{outer_id}/reprocess?organization_id={organization}&reprocess_all=true")
     assert everything.status_code == 202
-    assert client.get(f"/library/manual-syncs?organization_id={organization}").json()["items"][0]["mode"] == "full"
+    assert client.get(f"/library/sync-history?organization_id={organization}").json()["items"][0]["mode"] == "full"
     with factory() as session:
         assert session.query(Document).one().content_hash == ""
         session.query(ProcessingJob).update({"status": ProcessingJobStatus.READY})
@@ -283,7 +283,7 @@ def test_manual_recursive_run_persists_scope_progress_and_failures(api, kind):
     response = client.post(f"/library/nodes/{node_id}/reprocess?organization_id={organization}")
     assert response.status_code == 202
     run_id = response.json()["run_id"]
-    history = client.get(f"/library/manual-syncs?organization_id={organization}").json()["items"][0]
+    history = client.get(f"/library/sync-history?organization_id={organization}").json()["items"][0]
     assert history["id"] == run_id and history["scope_kind"] == kind
     assert history["scope_name"] == ("Outer" if kind == "folder" else "Google Drive")
     assert history["triggered_by"] == "member@example.test" and history["status"] == "queued"
@@ -293,20 +293,20 @@ def test_manual_recursive_run_persists_scope_progress_and_failures(api, kind):
         job = service.claim(job_id=dispatched[0])
         assert str(job.manual_run_id) == run_id
         session.commit()
-        assert client.get(f"/library/manual-syncs?organization_id={organization}").json()["items"][0]["status"] == "syncing"
+        assert client.get(f"/library/sync-history?organization_id={organization}").json()["items"][0]["status"] == "syncing"
         service.apply_reconciliation(job_id=job.id, run_token=job.run_token, documents=[
             DiscoveredDocument("brief", "Brief.pdf", "application/pdf", "", text="text", parent_ids=("inner",)),
             DiscoveredDocument("new", "New.pdf", "application/pdf", "", error_code="download_failed", parent_ids=("new-inner",)),
             DiscoveredDocument("outside", "Outside.pdf", "application/pdf", "", text="outside", parent_ids=("root",)),
         ], manual_folders=[RemoteFolder("new-inner", "New Inner", ("inner",))])
         session.commit()
-    history = client.get(f"/library/manual-syncs?organization_id={organization}").json()["items"][0]
+    history = client.get(f"/library/sync-history?organization_id={organization}").json()["items"][0]
     assert history["status"] == "partial_failure"
     assert history["total"] == history["processed"] == (2 if kind == "folder" else 3)
     assert history["failed"] == 1 and history["failures"][0]["name"] == "New.pdf"
     assert history["started_at"] and history["completed_at"]
     login(client, "outsider")
-    assert client.get(f"/library/manual-syncs?organization_id={organization}").status_code == 403
+    assert client.get(f"/library/sync-history?organization_id={organization}").status_code == 403
 
 
 def test_manual_source_queues_every_workspace_and_keeps_unchanged_chunks(api):
@@ -344,7 +344,7 @@ def test_manual_source_queues_every_workspace_and_keeps_unchanged_chunks(api):
         for folder in session.query(WorkspaceFolder).all():
             service.remove_workspace(scope=OrganizationScope(UUID(organization)), user_id=session.query(User).one().id, workspace_folder_id=folder.id)
         session.commit()
-    history = client.get(f'/library/manual-syncs?organization_id={organization}').json()['items'][0]
+    history = client.get(f'/library/sync-history?organization_id={organization}').json()['items'][0]
     assert history['status'] == 'ready' and history['total'] == history['processed'] == 1
     assert len(history['tasks']) == 2
     assert history['mode'] == 'incremental'
@@ -361,7 +361,7 @@ def test_manual_queue_failure_is_persisted_and_active_run_cannot_be_reused(api):
             raise RuntimeError('queue unavailable')
     client.app.state.ingestion_dispatcher = Dispatcher()
     assert client.post(f'/library/nodes/{outer}/reprocess?organization_id={organization}').status_code == 503
-    history = client.get(f'/library/manual-syncs?organization_id={organization}').json()['items'][0]
+    history = client.get(f'/library/sync-history?organization_id={organization}').json()['items'][0]
     assert history['status'] == 'failed' and history['completed_at']
     assert history['tasks'][0]['error_code'] == 'sync_queue_unavailable'
     client.app.state.ingestion_dispatcher = type('Dispatcher', (), {'dispatch': lambda self, job_id: None})()
