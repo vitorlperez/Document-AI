@@ -22,6 +22,7 @@ indiretamente via `LibraryService`/`WorkspaceService`) e registre a revisão na 
 - `app/knowledge/queryability.py` — pastas consultáveis dentro do acesso — T-B4
 - `app/knowledge/questions.py` — `ask`/`ask_scope` por `require_folders` do resolvedor — T-B4
 - `app/knowledge/retrieval.py` — recebe `selection.folder_ids` já filtrado; selos por Espaço — T-E3
+- `app/knowledge/hybrid.py` — mesma `selection` e `SpaceAccessResolver` do `retrieval.py`; o lado vetorial reaplica os mesmos filtros (`_scoped`) ao recarregar as linhas — ADR-0025
 - `app/knowledge/search.py` — busca por pasta única: 404 se fora do acesso — T-B4
 - `app/knowledge/space_seals.py` — selos só dos Espaços da pessoa — T-E2
 - `app/library/manual_sync.py` — histórico de sincronização limitado ao acesso — T-D5
