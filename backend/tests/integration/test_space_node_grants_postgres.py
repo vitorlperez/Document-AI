@@ -1,7 +1,7 @@
 """PostgreSQL coverage of folder-level grants: recursive CTEs, ANY(array) and the document predicate on real SQL."""
 
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 import app.audit_usage.models
@@ -13,6 +13,7 @@ from app.knowledge.retrieval import RetrievalService
 from app.library.models import LibraryNode
 from app.library.service import LibraryService
 from app.spaces.readable import partial_folder_ids
+from tests.fts_helpers import install_fts_schema, uninstall_fts_schema
 from tests.space_node_helpers import Tree
 
 pytestmark = pytest.mark.postgres
@@ -23,15 +24,15 @@ def session(test_database_url):
     engine = create_engine(test_database_url)
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
-    with engine.begin() as connection:  # the migration-managed full-text column that metadata does not declare
-        connection.execute(text(
-            "ALTER TABLE document_chunks ADD COLUMN search_vector tsvector "
-            "GENERATED ALWAYS AS (to_tsvector('simple', coalesce(search_text, ''))) STORED"))
+    with engine.begin() as connection:  # the migration-managed full-text columns that metadata does not declare
+        install_fts_schema(connection)
     database: Session = sessionmaker(bind=engine, expire_on_commit=False)()
     yield database
     database.rollback()
     database.close()
     Base.metadata.drop_all(engine)
+    with engine.begin() as connection:
+        uninstall_fts_schema(connection)
     engine.dispose()
 
 

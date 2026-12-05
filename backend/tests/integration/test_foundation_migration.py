@@ -93,8 +93,11 @@ def test_foundation_migration_applies_and_reverts_on_disposable_postgres(test_da
         chunk_unique_constraints = {constraint["name"] for constraint in inspector.get_unique_constraints("document_chunks")}
         assert "uq_document_chunks_document_position" in chunk_unique_constraints
         chunk_indexes = {index["name"] for index in inspector.get_indexes("document_chunks")}
-        assert {"ix_document_chunks_organization_folder", "ix_document_chunks_search_vector"} <= chunk_indexes
-        assert {"search_text", "search_vector", "embedding", "embedding_model"} <= {
+        assert {
+            "ix_document_chunks_organization_folder", "ix_document_chunks_search_vector",
+            "ix_document_chunks_search_vector_v2",
+        } <= chunk_indexes
+        assert {"search_text", "search_vector", "search_vector_v2", "embedding", "embedding_model"} <= {
             column["name"] for column in inspector.get_columns("document_chunks")
         }
         saved_query_columns = {column["name"] for column in inspector.get_columns("saved_queries")}

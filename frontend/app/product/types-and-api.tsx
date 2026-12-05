@@ -42,6 +42,9 @@ export type ToolCategory = "Arquivos" | "Documentação" | "Projetos";
 type RemoteFolder = CatalogFolder;
 export type ScopeCatalog = { folders: RemoteFolder[]; root_files: { available: boolean; label: string }; all_accessible: { available: boolean; label: string } };
 export type Evidence = { /** Espaços do chamador que concedem o arquivo (T-E2); ausente ⇒ sem selo. */ spaces?: { id: string; name: string }[]; document_id: string; document_name: string; excerpt: string; page_number: number | null; source_url: string | null; source_provider?: string | null };
+/** Resultado de POST /organizations/{id}/search (busca no conteúdo indexado). `url` é o link do provedor, não do visualizador. */
+export type ContentSearchHit = { document_id: string; title: string; url: string | null; snippet: string; page_number: number | null; score: number; source_provider: string | null; spaces: { id: string; name: string }[] };
+export type ContentSearchResponse = { results: ContentSearchHit[]; metadata?: { content_trust: string; notice: string } };
 export type Answer = { answer: string | null; confidence: string; citations: Evidence[]; retrieval_status: string; coverage?: { total_folders: number; eligible_folders: number; pending_folders: number }; conversation_id?: string };
 export type ConversationMessage = { id: string; role: "user" | "assistant"; content: string; contextName: string; contextId?: string; mentions?: MentionCandidate[]; providers?: string[]; allTools?: boolean; answer?: Answer; pending?: boolean; error?: string };
 export type PersistedConversationMessage = { id: string; role: "user" | "assistant"; content: string; context: { providers?: string[]; mentions?: MentionCandidate[] } | null; response: Answer | null };

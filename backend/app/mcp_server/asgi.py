@@ -23,6 +23,7 @@ from app.access.principal import (
 from app.access.ratelimit import RateLimiter, RedisRateLimiter
 from app.core.config import Settings, get_settings
 from app.core.database import build_engine, build_session_factory
+from app.knowledge.openai_provider import OpenAIQuestionProvider
 from app.mcp_server import tools
 from app.mcp_server.auth import (
     AuthKitTokenVerifier,
@@ -114,6 +115,8 @@ def build_mcp_app(settings: Settings, session_factory, rate_limiter: RateLimiter
     origin = f"{resource.scheme}://{resource.netloc}"
     metadata_path = f"/.well-known/oauth-protected-resource{path}"
     audit = AuditWriter(session_factory)
+    # Semantic search needs a key; without one the MCP `search` stays lexical (and charges no embedding quota).
+    embedder = OpenAIQuestionProvider(settings.openai_api_key.get_secret_value()) if settings.openai_api_key else None
 
     def run_sync(name: str, arguments: dict[str, object], principal: Principal) -> dict[str, object] | None:
         started, status, count, document_id, result = time.perf_counter(), "ok", None, None, None
@@ -121,7 +124,8 @@ def build_mcp_app(settings: Settings, session_factory, rate_limiter: RateLimiter
         try:
             with session_factory() as session:
                 if name == "search":
-                    result = tools.run_search(session, principal, arguments["query"], arguments.get("space_ids"))
+                    result = tools.run_search(
+                        session, principal, arguments["query"], arguments.get("space_ids"), embedder=embedder)
                     count = len(result["results"])
                 elif name == "fetch":
                     result = tools.run_fetch(session, principal, arguments["id"])

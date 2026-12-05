@@ -20,7 +20,9 @@ COPY alembic ./alembic
 COPY alembic.ini ./
 RUN uv sync --frozen --no-dev --no-editable ${EXTRAS:+--extra $EXTRAS}
 
-# Trava de build: imagem cloud sem os SDKs falha aqui, não em runtime.
+# Travas de build: dependência faltando falha aqui, não em runtime. O transporte Redis do kombu
+# vale para qualquer EXTRAS (api, worker e beat); imagem cloud sem os SDKs também falha aqui.
+RUN python -c "import kombu.transport.redis"
 RUN if [ "$EXTRAS" = "cloud" ]; then python -c "import workos, stripe"; fi
 
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]

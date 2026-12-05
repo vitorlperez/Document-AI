@@ -22,11 +22,13 @@ from app.access.principal import (
 )
 from app.access.scope import ScopedAccess
 from app.api.auth import database_session
+from app.api.search_deps import query_embedder
 from app.audit_usage.service import UsageLimitExceeded
 from app.core.logging import current_request_id
 from app.ingestion.service import SyncAccessDenied
 from app.integrations.google_drive import GoogleAccessDenied
 from app.knowledge.agent import agent_service_from_settings
+from app.knowledge.hybrid import HybridRetriever, QueryEmbedder
 from app.knowledge.models import Document
 from app.knowledge.presentation import serialize_question_result
 from app.knowledge.questions import AIProviderUnavailable, QuestionService
@@ -205,15 +207,16 @@ def sources(request: Request, principal: Principal = Depends(guarded(SCOPE_SEARC
                          "spaces": _spaces(c.spaces)} for c in contexts]}
 
 
-@router.post("/search", summary="Buscar documentos", description="Busca lexical (OR sobre termos relevantes) nos documentos permitidos. `node_ids` só pode estreitar as raízes da chave. Escopo: `search:read`.")
+@router.post("/search", summary="Buscar documentos", description="Busca híbrida nos documentos permitidos: lexical sem acento (OR sobre termos relevantes) + semântica quando disponível; sem semântica, só lexical. `node_ids` só pode estreitar as raízes da chave. Escopo: `search:read`.")
 def search(payload: SearchInput, request: Request,
            principal: Principal = Depends(guarded(SCOPE_SEARCH, "search")),
-           session: Session = Depends(database_session)) -> dict[str, object]:
+           session: Session = Depends(database_session),
+           embedder: QueryEmbedder | None = Depends(query_embedder)) -> dict[str, object]:
     access = ScopedAccess(session, principal)
     try:
         with access.narrowed(payload.space_ids):
             selection = access.selection(payload.node_ids)
-            hits = RetrievalService(session).search(scope=principal.scope, user_id=principal.user_id,
+            hits = HybridRetriever(session, embedder).search(scope=principal.scope, user_id=principal.user_id,
                                                     query=payload.query, selection=selection, limit=payload.limit)
     except SpaceNotFound as error:
         _record(request, principal, "search", "denied", 404, query=payload.query)

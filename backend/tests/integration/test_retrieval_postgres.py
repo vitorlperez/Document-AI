@@ -1,5 +1,6 @@
 """Exercise the real generated tsvector column, OR ranking and tenant boundaries."""
 import pytest
+from sqlalchemy import text
 from sqlalchemy.orm import sessionmaker
 
 from app.access.models import ALL_SCOPES
@@ -39,3 +40,32 @@ def test_fts_search_ranks_and_confines_real_postgres(engine):  # noqa: F811
         assert hits[0].score > hits[1].score > 0 and b.document_id not in {hit.document_id for hit in hits}
         assert service.search(scope=principal.scope, user_id=a.user_id,
                               query="'; drop table x; -- & | :*", selection=selection) == []
+
+
+def _search(factory, tenant, query):
+    with factory() as session:
+        principal = Principal(tenant.organization_id, tenant.user_id, "api_key", ALL_SCOPES)
+        selection = ScopedAccess(session, principal).selection(None)
+        return RetrievalService(session).search(
+            scope=principal.scope, user_id=tenant.user_id, query=query, selection=selection)
+
+
+def test_search_ignores_accents_in_both_directions_and_in_the_snippet(engine):  # noqa: F811
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    text = "x " * 120 + "O relatório de AÇÃO do conselho"
+    tenant = seed_tenant(factory, "Acc", text)
+    for query in ("relatorio", "relatório", "RELATÓRIO", "acao"):
+        hits = _search(factory, tenant, query)
+        assert [hit.document_id for hit in hits] == [tenant.document_id], query
+    snippet = _search(factory, tenant, "relatorio")[0].snippet
+    assert snippet.startswith("…") and "relatório" in snippet  # excerpt centred on the accent-less term
+    assert _search(factory, tenant, "relatorios") == []  # no stemming
+
+
+def test_search_still_finds_chunks_the_backfill_has_not_reached(engine):  # noqa: F811
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    tenant = seed_tenant(factory, "Fallback", "Aurora setembro")
+    with engine.begin() as connection:  # a row from before the 0044 trigger: v2 NULL
+        connection.execute(text("UPDATE document_chunks SET search_vector_v2 = NULL"))
+    assert [hit.document_id for hit in _search(factory, tenant, "aurora")] == [tenant.document_id]
+    assert _search(factory, tenant, "'; drop table x; -- & | :*") == []

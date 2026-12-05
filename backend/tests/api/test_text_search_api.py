@@ -132,147 +132,12 @@ def seed_indexed_document(factory: sessionmaker[Session], *, organization_id: UU
         return folder.id
 
 
-def test_search_api_returns_scoped_title_and_chunk_hits_and_rejects_invalid_input(search_api) -> None:
-    client, factory, gateway = search_api
-    login(client, gateway, code="owner", email="owner@example.test", subject="owner")
-    organization_id = create_organization(client)
-    folder_id = seed_indexed_document(factory, organization_id=organization_id)
-
-    title = client.post(
-        f"/workspace-folders/{folder_id}/search?organization_id={organization_id}",
-        json={"query": "briefing"},
-    )
-    chunk = client.post(
-        f"/workspace-folders/{folder_id}/search?organization_id={organization_id}",
-        json={"query": "September"},
-    )
-    blank = client.post(
-        f"/workspace-folders/{folder_id}/search?organization_id={organization_id}",
-        json={"query": "  "},
-    )
-    oversized = client.post(
-        f"/workspace-folders/{folder_id}/search?organization_id={organization_id}",
-        json={"query": "x" * 501},
-    )
-    oversized_page = client.post(
-        f"/workspace-folders/{folder_id}/search?organization_id={organization_id}",
-        json={"query": "briefing", "page_size": 51},
-    )
-
-    assert title.status_code == 200
-    assert chunk.status_code == 200
-    assert title.json()["items"][0]["document_name"] == "Campaign Briefing.pdf"
-    assert "September" in chunk.json()["items"][0]["excerpt"]
-    assert all(response.status_code == 422 for response in (blank, oversized, oversized_page))
-
-
-def test_search_api_denies_a_user_from_another_organization(search_api) -> None:
-    client, factory, gateway = search_api
-    login(client, gateway, code="owner-a", email="owner-a@example.test", subject="owner-a")
-    organization_a = create_organization(client)
-    folder_id = seed_indexed_document(factory, organization_id=organization_a)
-    login(client, gateway, code="owner-b", email="owner-b@example.test", subject="owner-b")
-    organization_b = create_organization(client)
-
-    response = client.post(
-        f"/workspace-folders/{folder_id}/search?organization_id={organization_b}",
-        json={"query": "briefing"},
-    )
-
-    assert response.status_code == 404  # ADR-0021 I7: a member's unreachable folder is uniformly "not found"
-    assert "Campaign Briefing" not in response.text
-
-
-def test_questions_api_returns_cited_answer_and_denies_cross_tenant(search_api) -> None:
-    client, factory, gateway = search_api
-    client.app.state.semantic_provider = FakeSemanticProvider()
-    login(client, gateway, code="owner-a", email="owner-a@example.test", subject="owner-a")
-    organization_a = create_organization(client)
-    folder_id = seed_indexed_document(factory, organization_id=organization_a)
-
-    supported = client.post(
-        f"/workspace-folders/{folder_id}/questions?organization_id={organization_a}",
-        json={"question": "When does the campaign launch?"},
-    )
-
-    assert supported.status_code == 200
-    assert supported.json()["confidence"] == "supported"
-    assert supported.json()["retrieval_status"] == "sufficient_evidence"
-    assert supported.json()["citations"] == [
-        {
-            "document_id": supported.json()["citations"][0]["document_id"],
-            "chunk_id": supported.json()["citations"][0]["chunk_id"],
-            "document_name": "Campaign Briefing.pdf",
-            "excerpt": "The campaign launches in September.",
-            "page_number": None,
-            "source_url": "https://drive.example.test/briefing",
-            "spaces": [{"id": supported.json()["citations"][0]["spaces"][0]["id"], "name": "Geral"}],
-        }
-    ]
-
-    login(client, gateway, code="owner-b", email="owner-b@example.test", subject="owner-b")
-    organization_b = create_organization(client)
-    denied = client.post(
-        f"/workspace-folders/{folder_id}/questions?organization_id={organization_b}",
-        json={"question": "When does the campaign launch?"},
-    )
-    assert denied.status_code == 404
-    assert "September" not in denied.text
-
-
-def test_questions_api_exposes_safe_distinct_indexing_states(search_api) -> None:
+def test_question_limit_blocks_only_the_new_question_and_leaves_library_search_readable(search_api) -> None:
     client, factory, gateway = search_api
     client.app.state.semantic_provider = FakeSemanticProvider()
     login(client, gateway, code="owner", email="owner@example.test", subject="owner")
     organization_id = create_organization(client)
-    embedded_folder_id = seed_indexed_document(factory, organization_id=organization_id)
-    with factory.begin() as session:
-        source = session.query(DataSource).filter_by(organization_id=organization_id).one()
-        empty_folder = WorkspaceFolder(
-            organization_id=organization_id,
-            source_id=source.id,
-            external_folder_id="empty-folder",
-            name="Empty",
-            uniform_access_confirmed=True,
-            status="ready",
-        )
-        session.add(empty_folder)
-        session.query(DocumentChunk).filter_by(workspace_folder_id=embedded_folder_id).update(
-            {"embedding": None, "embedding_model": None}
-        )
-
-    no_content = client.post(
-        f"/workspace-folders/{empty_folder.id}/questions?organization_id={organization_id}",
-        json={"question": "What is available?"},
-    )
-    no_embeddings = client.post(
-        f"/workspace-folders/{embedded_folder_id}/questions?organization_id={organization_id}",
-        json={"question": "When does the campaign launch?"},
-    )
-
-    assert no_content.status_code == no_embeddings.status_code == 200
-    assert no_content.json() == {
-        "answer": None,
-        "confidence": "insufficient_evidence",
-        "citations": [],
-        "retrieval_status": "no_indexed_content",
-        "coverage": {"total_folders": 1, "eligible_folders": 0, "pending_folders": 0, "partial": True},
-    }
-    assert no_embeddings.json() == {
-        "answer": None,
-        "confidence": "insufficient_evidence",
-        "citations": [],
-        "retrieval_status": "no_compatible_embeddings",
-        "coverage": {"total_folders": 1, "eligible_folders": 0, "pending_folders": 0, "partial": True},
-    }
-
-
-def test_question_limit_blocks_only_the_new_question_and_leaves_search_readable(search_api) -> None:
-    client, factory, gateway = search_api
-    client.app.state.semantic_provider = FakeSemanticProvider()
-    login(client, gateway, code="owner", email="owner@example.test", subject="owner")
-    organization_id = create_organization(client)
-    folder_id = seed_indexed_document(factory, organization_id=organization_id)
+    seed_indexed_document(factory, organization_id=organization_id)
     now = datetime.now(UTC)
     with factory.begin() as session:
         session.add(
@@ -285,13 +150,10 @@ def test_question_limit_blocks_only_the_new_question_and_leaves_search_readable(
         )
 
     question = client.post(
-        f"/workspace-folders/{folder_id}/questions?organization_id={organization_id}",
-        json={"question": "When does the campaign launch?"},
+        f"/organizations/{organization_id}/questions",
+        json={"question": "When does the campaign launch?", "scope": "organization"},
     )
-    search = client.post(
-        f"/workspace-folders/{folder_id}/search?organization_id={organization_id}",
-        json={"query": "September"},
-    )
+    search = client.get(f"/library/search?organization_id={organization_id}&query=September")
     with factory() as session:
         recorded = session.query(UsageRecord).one()
 

@@ -22,6 +22,8 @@ dependencies = [
   "python-docx>=1.1,<2",
   "fpdf2>=2.8,<3",
   "openpyxl>=3.1,<4",
+  # kombu 5.7 importa packaging em kombu.transport.redis sem declará-lo; só pytest (dev) o trazia.
+  "packaging>=24",
   "python-pptx>=1.0,<2",
   "redis>=5,<7",
   "sqlalchemy>=2.0,<3",

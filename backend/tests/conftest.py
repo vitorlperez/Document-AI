@@ -2,6 +2,11 @@ import os
 
 import pytest
 
+# O padrão de produção liga os robôs Drive SA no modo cloud (e então exige a chave Fernet). A suíte herdava o padrão
+# antigo (desligado) ao construir Settings em módulo; fixa-o de forma explícita. test_drive_sa_default.py limpa a
+# variável para exercitar o padrão real.
+os.environ.setdefault("GOOGLE_DRIVE_SA_ENABLED", "false")
+
 
 def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line("markers", "postgres: requires a disposable PostgreSQL TEST_DATABASE_URL")

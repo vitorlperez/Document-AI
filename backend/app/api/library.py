@@ -467,20 +467,6 @@ def synchronization_history(
     return {"items": items[:100]}
 
 
-@router.get("/library/manual-syncs")
-def manual_sync_history(organization_id: UUID, user: User = Depends(current_user),
-                        session: Session = Depends(database_session)):
-    scope = OrganizationScope(organization_id)
-    try:
-        space_access = LibraryService(session).access_for(scope=scope, user_id=user.id)
-    except SyncAccessDenied as error:
-        raise HTTPException(status_code=403, detail="not allowed") from error
-    runs = session.scalars(select(ManualSyncRun).where(ManualSyncRun.organization_id == organization_id,
-                                                     ManualSyncRun.scope_kind != "sync")
-                          .order_by(ManualSyncRun.created_at.desc(), ManualSyncRun.id.desc()).limit(100))
-    return {"items": [item for item in (serialize_run(run, space_access) for run in runs) if item is not None]}
-
-
 @router.post("/library/workspaces/{workspace_id}/reprocess", status_code=202)
 def reprocess_library_workspace(workspace_id: UUID, organization_id: UUID, request: Request,
                                 reprocess_all: bool = False,

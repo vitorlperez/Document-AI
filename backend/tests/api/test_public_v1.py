@@ -227,3 +227,41 @@ def test_full_api_docs_follow_environment_and_explicit_flag(monkeypatch):
     assert _app_with(monkeypatch).get("/openapi.json").status_code == 200
     assert _app_with(monkeypatch, **PRODUCTION, api_docs_enabled=True).get("/docs").status_code == 200
     assert _app_with(monkeypatch, api_docs_enabled=False).get("/docs").status_code == 404
+
+
+class _MeaningEmbedder:
+    def embed(self, *, texts):
+        return [[1.0, 0.0] for _ in texts]
+
+
+def test_search_is_hybrid_with_an_embedder_and_lexical_without_a_key(api):
+    from app.api.search_deps import query_embedder
+    from app.knowledge import hybrid
+
+    client, factory = api
+    a = seed_tenant(factory, "A", "Projeto Aurora entrega em setembro")
+    key = mint_key(factory, a)
+    body = {"query": "palavra ausente"}
+    assert client.post("/v1/search", json=body, headers=bearer(key)).json()["results"] == []  # no key: lexical only
+    client.app.dependency_overrides[query_embedder] = lambda: _MeaningEmbedder()
+    try:
+        original = hybrid.TransactionalUsageMeter.charge
+        hybrid.TransactionalUsageMeter.charge = lambda self, *, scope, tokens: None
+        response = client.post("/v1/search", json=body, headers=bearer(key))
+    finally:
+        hybrid.TransactionalUsageMeter.charge = original
+        client.app.dependency_overrides.pop(query_embedder, None)
+    assert response.status_code == 200 and [r["id"] for r in response.json()["results"]] == [str(a.document_id)]
+    assert set(response.json()["results"][0]) == {"id", "title", "url", "snippet", "page_number", "source_provider", "spaces"}
+
+
+def test_search_embedder_dependency_is_none_without_an_api_key(api):
+    from types import SimpleNamespace
+
+    from app.api.search_deps import query_embedder
+
+    request = lambda provider: SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(semantic_provider=provider)))
+    assert query_embedder(request(SimpleNamespace(api_key=None))) is None
+    assert query_embedder(request(None)) is None
+    keyed = SimpleNamespace(api_key="k")
+    assert query_embedder(request(keyed)) is keyed

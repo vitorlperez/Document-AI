@@ -40,12 +40,16 @@ def url(world, folder, suffix):
     return f"/workspace-folders/{world.folders[folder]}/{suffix}?organization_id={world.organization_id}"
 
 
-def test_member_outside_the_space_gets_404_on_search_and_questions(world_api):
+def test_member_outside_the_space_gets_404_on_questions_and_library_search(world_api):
     client, _, gateway, world, _ = world_api
     as_user(client, gateway, "bruno")
-    assert client.post(url(world, "diretoria", "search"), json={"query": "reajuste"}).status_code == 404
-    assert client.post(url(world, "diretoria", "questions"), json={"question": "reajuste?"}).status_code == 404
-    assert client.post(url(world, "rh", "search"), json={"query": "salarial"}).status_code == 200
+    org, diretoria, rh = world.organization_id, world.spaces["diretoria"], world.spaces["rh"]
+    search = f"/library/search?organization_id={org}&query=reajuste"
+    question = {"question": "reajuste?", "scope": "organization"}
+    assert client.post(f"/organizations/{org}/questions",
+                       json={**question, "space_ids": [str(diretoria)]}).status_code == 404
+    assert client.get(f"{search}&space_ids={diretoria}").status_code == 404
+    assert client.get(f"{search}&space_ids={rh}").status_code == 200
 
 
 def test_member_lists_documents_of_own_space_but_not_of_others(world_api):
@@ -99,8 +103,8 @@ def test_unknown_or_foreign_folder_is_404_not_403(world_api):
     client, _, gateway, world, _ = world_api
     as_user(client, gateway, "bruno")
     missing = UUID(int=1)
-    assert client.post(f"/workspace-folders/{missing}/search?organization_id={world.organization_id}",
-                       json={"query": "x"}).status_code == 404
+    assert client.get(f"/workspace-folders/{missing}/documents?organization_id={world.organization_id}"
+                      ).status_code == 404
 
 
 def test_unknown_folder_is_a_uniform_404_for_members_and_403_for_outsiders(world_api):
@@ -108,6 +112,6 @@ def test_unknown_folder_is_a_uniform_404_for_members_and_403_for_outsiders(world
     from uuid import uuid4
 
     client, _factory, gateway, world, _ = world_api
-    ghost = f"/workspace-folders/{uuid4()}/search?organization_id={world.organization_id}"
+    ghost = f"/workspace-folders/{uuid4()}/documents?organization_id={world.organization_id}"
     as_user(client, gateway, "bruno")
-    assert client.post(ghost, json={"query": "x"}).status_code == 404
+    assert client.get(ghost).status_code == 404

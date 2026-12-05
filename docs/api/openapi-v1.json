@@ -275,7 +275,7 @@
     },
     "/v1/search": {
       "post": {
-        "description": "Busca lexical (OR sobre termos relevantes) nos documentos permitidos. `node_ids` só pode estreitar as raízes da chave. Escopo: `search:read`.",
+        "description": "Busca híbrida nos documentos permitidos: lexical sem acento (OR sobre termos relevantes) + semântica quando disponível; sem semântica, só lexical. `node_ids` só pode estreitar as raízes da chave. Escopo: `search:read`.",
         "operationId": "search_v1_search_post",
         "requestBody": {
           "content": {

@@ -1,0 +1,199 @@
+# Arquivio self-host (núcleo open-core): DEPLOYMENT_MODE=self_host, login local, sem cobrança.
+# Uso: cd deploy/self-host && cp .env.example .env && (edite o .env) && docker compose up -d
+# Guia completo: docs/self-host/README.md
+#
+# Imagens: ghcr.io/vitorlperez/arquivio-{backend,frontend}:${ARQUIVIO_VERSION}. Sem imagem publicada (ou para
+# buildar do código): docker compose build && docker compose up -d. O contexto de build é o checkout do repositório.
+
+x-backend: &backend
+  image: ghcr.io/vitorlperez/arquivio-backend:${ARQUIVIO_VERSION:-latest}
+  build:
+    context: ../../backend
+    args:
+      EXTRAS: "" # núcleo: sem os SDKs do modo hospedado (workos, stripe)
+  restart: unless-stopped
+
+x-backend-environment: &backend_environment
+  ENVIRONMENT: production
+  DEPLOYMENT_MODE: self_host
+  AUTH_PROVIDER: local
+  BILLING_PROVIDER: none
+  DATABASE_URL: postgresql+psycopg://arquivio:${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env (openssl rand -hex 24)}@postgres:5432/arquivio
+  REDIS_URL: redis://redis:6379/0
+  BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:?Defina BOOTSTRAP_ADMIN_EMAIL no .env (e-mail do primeiro administrador)}
+  PUBLIC_APP_URL: ${PUBLIC_APP_URL:?Defina PUBLIC_APP_URL no .env (URL pública, ex. https://arquivio.example.com)}
+  AUTH_PROXY_SECRET: ${AUTH_PROXY_SECRET:?Defina AUTH_PROXY_SECRET no .env (openssl rand -hex 32)}
+  # Só vale o segredo HMAC + o peer na rede privada do compose (o frontend). Restrinja se quiser.
+  AUTH_TRUSTED_PROXY_CIDRS: ${AUTH_TRUSTED_PROXY_CIDRS:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+  EMAIL_PROVIDER: smtp
+  SMTP_HOST: ${SMTP_HOST:?Defina SMTP_HOST no .env (servidor SMTP que envia o código de verificação)}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_USERNAME: ${SMTP_USERNAME:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_USE_TLS: ${SMTP_USE_TLS:-true}
+  INVITATION_FROM_EMAIL: ${INVITATION_FROM_EMAIL:?Defina INVITATION_FROM_EMAIL no .env (remetente dos e-mails)}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  MAX_FILE_BYTES: ${MAX_FILE_BYTES:-104857600}
+  # Robôs Drive (conta de serviço) são do modo hospedado.
+  GOOGLE_DRIVE_SA_ENABLED: "false"
+  GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
+  GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
+  GOOGLE_OAUTH_REDIRECT_URI: ${GOOGLE_OAUTH_REDIRECT_URI:-${PUBLIC_APP_URL}/api/data-sources/google/oauth/callback}
+  GOOGLE_TOKEN_ENCRYPTION_KEY: ${GOOGLE_TOKEN_ENCRYPTION_KEY:-}
+  MICROSOFT_OAUTH_CLIENT_ID: ${MICROSOFT_OAUTH_CLIENT_ID:-}
+  MICROSOFT_OAUTH_CLIENT_SECRET: ${MICROSOFT_OAUTH_CLIENT_SECRET:-}
+  MICROSOFT_OAUTH_REDIRECT_URI: ${MICROSOFT_OAUTH_REDIRECT_URI:-${PUBLIC_APP_URL}/api/data-sources/onedrive/oauth/callback}
+  MICROSOFT_SHAREPOINT_REDIRECT_URI: ${MICROSOFT_SHAREPOINT_REDIRECT_URI:-${PUBLIC_APP_URL}/api/data-sources/sharepoint/oauth/callback}
+  MICROSOFT_TOKEN_ENCRYPTION_KEY: ${MICROSOFT_TOKEN_ENCRYPTION_KEY:-}
+  NOTION_OAUTH_CLIENT_ID: ${NOTION_OAUTH_CLIENT_ID:-}
+  NOTION_OAUTH_CLIENT_SECRET: ${NOTION_OAUTH_CLIENT_SECRET:-}
+  NOTION_OAUTH_REDIRECT_URI: ${NOTION_OAUTH_REDIRECT_URI:-${PUBLIC_APP_URL}/api/data-sources/notion/oauth/callback}
+  NOTION_TOKEN_ENCRYPTION_KEY: ${NOTION_TOKEN_ENCRYPTION_KEY:-}
+  OCR_ENGINE: ${OCR_ENGINE:-none}
+  DOCLING_SERVE_URL: ${DOCLING_SERVE_URL:-http://docling:5001}
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_DB: arquivio
+      POSTGRES_USER: arquivio
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env (openssl rand -hex 24)}
+    # Sem porta publicada: só a rede do compose alcança o banco.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U arquivio -d arquivio"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  migrate:
+    <<: *backend
+    restart: "no"
+    environment: *backend_environment
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *backend
+    environment:
+      <<: *backend_environment
+      SECRET_KEY: ${SECRET_KEY:?Defina SECRET_KEY no .env (openssl rand -base64 48)}
+    ports:
+      - "${API_BIND:-127.0.0.1}:${API_PORT:-8000}:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://localhost:8000/health/live')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  worker:
+    <<: *backend
+    environment: *backend_environment
+    command: ["celery", "-A", "app.ingestion.tasks", "worker", "--loglevel=INFO", "--concurrency=1"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  # Agendador: exatamente um beat por instalação.
+  beat:
+    <<: *backend
+    environment: *backend_environment
+    command: ["celery", "-A", "app.ingestion.tasks", "beat", "--loglevel=INFO", "--schedule=/tmp/celerybeat-schedule"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  frontend:
+    image: ghcr.io/vitorlperez/arquivio-frontend:${ARQUIVIO_VERSION:-latest}
+    build:
+      context: ../../frontend
+      dockerfile: Dockerfile.production
+      args:
+        VITE_API_BASE_URL: /api
+        NEXT_PUBLIC_DRIVE_SHARE_ENABLED: "false"
+    restart: unless-stopped
+    environment:
+      API_UPSTREAM_URL: http://api:8000
+      # O proxy /api assina o IP do cliente (HMAC) para /api/auth/*. Exige que o tráfego entre pelo proxy reverso
+      # do profile "proxy" (ou o seu), que sobrescreve X-Real-IP. O valor "railway" é o nome histórico do contrato.
+      AUTH_CLIENT_IP_SOURCE: railway
+      AUTH_PROXY_SECRET: ${AUTH_PROXY_SECRET:?Defina AUTH_PROXY_SECRET no .env (openssl rand -hex 32)}
+    ports:
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-3000}:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+
+  # Proxy reverso com TLS automático (Caddy) à frente do frontend. Opcional: docker compose --profile proxy up -d
+  # SITE_ADDRESS é obrigatório SÓ neste profile. O compose interpola todos os serviços (mesmo com o profile inativo),
+  # então a trava fica no command: vazio => o proxy sai com erro em vez de cair em :80 HTTP (login em claro).
+  # SITE_ADDRESS=arquivio.example.com emite certificado Let's Encrypt; com WEB_BIND=127.0.0.1 só ele fica exposto.
+  proxy:
+    image: caddy:2-alpine
+    profiles: ["proxy"]
+    restart: unless-stopped
+    ports:
+      - "${PROXY_HTTP_PORT:-80}:80"
+      - "${PROXY_HTTPS_PORT:-443}:443"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-}
+    command:
+      - sh
+      - -c
+      - |
+        if [ -z "$$SITE_ADDRESS" ]; then
+          echo "ERRO: defina SITE_ADDRESS no .env para usar o profile proxy (domínio, ex.: arquivio.example.com; http://localhost só para teste local)." >&2
+          exit 1
+        fi
+        exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on:
+      - frontend
+
+  # OCR opcional: docker compose --profile ocr up -d (e OCR_ENGINE=docling_serve no .env).
+  docling:
+    build: ../../infra/docling
+    image: ${DOCLING_SERVE_IMAGE:-arquivio-docling:v1.35.0-pt1}
+    profiles: ["ocr"]
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 6g
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:5001/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres_data:
+  redis_data:
+  caddy_data:
