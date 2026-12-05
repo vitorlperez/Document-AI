@@ -1,9 +1,8 @@
-# ruff: noqa: F401, F811  (pytest fixture license_key imported from tests.license_helpers)
 """T11: o caminho do advisory lock do teto de usuários só existe no Postgres (no SQLite é no-op)."""
 
 import pytest
 from pydantic import SecretStr
-from sqlalchemy import create_engine, func, select, text
+from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
@@ -13,7 +12,12 @@ from app.entitlements.resolver import entitlements_for
 from app.entitlements.service import _SEAT_LOCK_KEY, active_user_count, require_can_invite
 from app.identity.models import User
 from app.organizations.models import Membership, MembershipRole, Organization
-from tests.license_helpers import license_key, sign_token
+from tests.license_helpers import license_key as _license_key
+from tests.license_helpers import sign_token
+
+license_key = (
+    _license_key  # fixture reexportada pelo nome (um import direto geraria F811 nos parâmetros)
+)
 
 pytestmark = pytest.mark.postgres
 
@@ -123,7 +127,9 @@ def _guard_must_wait_for_lock(engine, license_key, call):
     finally:
         holder.rollback()
         holder.close()
-    with Session(engine) as session:  # liberado o lock, a isenção vale: quem já é ativo não consome assento
+    with Session(
+        engine
+    ) as session:  # liberado o lock, a isenção vale: quem já é ativo não consome assento
         entitlements_for(session, b_id, _settings(sign_token(license_key, max_active_users=2)))
         assert call(session, b_id, user_id)
         session.rollback()
@@ -142,5 +148,7 @@ def test_invite_of_an_already_active_email_waits_for_the_instance_lock(engine, l
     from app.entitlements.service import require_can_invite
 
     _guard_must_wait_for_lock(
-        engine, license_key, lambda s, org, user: require_can_invite(s, org, except_email="m0@example.test")
+        engine,
+        license_key,
+        lambda s, org, user: require_can_invite(s, org, except_email="m0@example.test"),
     )

@@ -1,4 +1,3 @@
-# ruff: noqa: F401, F811  (pytest fixtures imported from tests helpers)
 """T11: teto de usuários ativos da licença enterprise, ponta a ponta (self_host, SQLite). 402 `license_seat_limit`,
 membros existentes intactos, licença vencida >30d volta a community sem read_only."""
 
@@ -9,9 +8,14 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 from app.identity.models import User
-from app.organizations.models import Membership, MembershipInvitation, MembershipRole, Organization
+from app.organizations.models import Membership, MembershipInvitation, MembershipRole
 from tests.api.test_self_host_bootstrap import ADMIN, SELF_HOST, _client, _signup
-from tests.license_helpers import license_key, sign_token
+from tests.license_helpers import license_key as _license_key
+from tests.license_helpers import sign_token
+
+license_key = (
+    _license_key  # fixture reexportada pelo nome (um import direto geraria F811 nos parâmetros)
+)
 
 GUEST = "guest@example.com"
 

@@ -350,10 +350,11 @@ def test_self_host_upgrade_to_business_works_with_unlimited_ceiling(session) -> 
 
 
 # --- T11: licença válida em self_host => plano enterprise com teto de usuários ativos ---------------------------------
-# ruff: noqa: F401, F811
-from datetime import date as _date
 
-from tests.license_helpers import license_key, sign_token
+from tests.license_helpers import license_key as _license_key
+from tests.license_helpers import sign_token
+
+license_key = _license_key  # fixture reexportada pelo nome (um import direto geraria F811 nos parâmetros)
 
 
 def _ent_settings(token: str | None) -> Settings:
@@ -568,3 +569,45 @@ def test_cloud_with_license_keeps_seat_limit(session, license_key) -> None:
     with pytest.raises(EntitlementError) as error:
         require_can_invite(session, org.id)
     assert (error.value.code, error.value.limit) == ("seat_limit", 5)
+
+
+# --- T11 r2: upgrade target, cache e normalização de data de current_edition --------------------------------------------
+def test_enterprise_has_no_upgrade_target() -> None:
+    from app.entitlements.catalog import default_upgrade_target
+
+    assert default_upgrade_target("enterprise", "personal") is None  # não aponta para o catálogo da nuvem
+    assert default_upgrade_target("enterprise", "business") is None
+
+
+def test_current_edition_caches_per_token_and_day_and_never_serves_a_stale_day(license_key, monkeypatch) -> None:
+    from datetime import timedelta
+
+    import app.core.edition as edition_module
+
+    calls: list[str] = []
+    real = edition_module.load_edition
+    monkeypatch.setattr(edition_module, "load_edition", lambda token, *, now=None: calls.append(token) or real(token, now=now))
+    token = sign_token(license_key, expires_in_days=0)
+    settings = _ent_settings(token)
+    today = datetime.now(UTC).date()
+    assert edition_module.current_edition(settings, now=today).mode == "enterprise"
+    assert edition_module.current_edition(settings, now=today).mode == "enterprise"
+    assert len(calls) == 1  # mesmo token e dia: cache
+    # outro dia não reaproveita o cache: 31 dias depois a licença venceu além da carência
+    assert edition_module.current_edition(settings, now=today + timedelta(days=31)).mode == "community"
+    assert len(calls) == 2
+    other = _ent_settings(sign_token(license_key, max_active_users=9))  # token diferente: nova verificação
+    assert edition_module.current_edition(other, now=today).license.max_active_users == 9
+    assert len(calls) == 3
+
+
+def test_current_edition_normalizes_aware_now_to_utc(license_key) -> None:
+    from datetime import timezone
+
+    import app.core.edition as edition_module
+
+    settings = _ent_settings(sign_token(license_key, expires_in_days=0, max_active_users=3))
+    today = datetime.now(UTC).date()
+    # 21:00 em UTC-3 do dia do vencimento já é o dia seguinte em UTC => carência, não "valid"
+    local = datetime(today.year, today.month, today.day, 21, tzinfo=timezone(timedelta(hours=-3)))
+    assert edition_module.current_edition(settings, now=local).license_state == "grace"

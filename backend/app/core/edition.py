@@ -71,7 +71,10 @@ def current_edition(settings: object, *, now: date | datetime | None = None) -> 
     token = secret.get_secret_value() if hasattr(secret, "get_secret_value") else secret
     if not isinstance(token, str) or not token.strip():
         return COMMUNITY
-    today = now.date() if isinstance(now, datetime) else (now or datetime.now(UTC).date())
+    if isinstance(now, datetime):
+        today = (now.astimezone(UTC) if now.tzinfo else now.replace(tzinfo=UTC)).date()  # o dia da licença é UTC
+    else:
+        today = now or datetime.now(UTC).date()
     key = (hashlib.sha256(token.encode()).hexdigest(), today)
     cached = _CACHE.get(key)
     if cached is None:
