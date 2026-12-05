@@ -1,0 +1,9 @@
+AGUARDANDO ADVOGADO — não é a licença final.
+
+Texto provisório. O código deste diretório (ee/) NÃO é coberto pela AGPL do
+restante do repositório e não pode ser usado em produção sem uma licença
+comercial do titular. Os termos definitivos serão fornecidos após parecer
+jurídico (T15).
+
+Nota: o arquivo se chama LICENSE.txt (e não LICENSE) porque ee/LICENSE colidiria
+com o pacote ee/license/ em sistemas de arquivos que ignoram maiúsculas (macOS, Windows).

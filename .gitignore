@@ -62,3 +62,6 @@ output/
 /artifacts/*/qa/*.png
 
 .codex/hooks.json
+
+# chaves privadas (ex.: licença ee)
+*.pem
