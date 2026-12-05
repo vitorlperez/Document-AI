@@ -154,6 +154,19 @@ npm run lint
 npm run build
 ```
 
+## Self-host
+
+Run the open-core edition on your own server with `docker compose` (local login, no billing). Images are published to
+`ghcr.io/vitorlperez/arquivio-backend` and `arquivio-frontend` on each `v*` release.
+
+```bash
+cd deploy/self-host
+cp .env.example .env   # fill in the secrets (see the guide)
+docker compose up -d
+```
+
+See [docs/self-host/](docs/self-host/README.md) for installation, TLS, backups and [connectors](docs/self-host/connectors.md).
+
 ## Documentation
 
 - [Product specification](specs/001-mvp-document-intelligence.md)
