@@ -60,3 +60,6 @@ build-backend = "hatchling.build"
 packages = ["app", "ee"]
 # ferramenta de assinatura fica com o fornecedor: roda do checkout, não vai ao cliente
 exclude = ["ee/scripts"]
+
+[tool.hatch.build.targets.sdist]
+exclude = ["ee/scripts"]
