@@ -51,12 +51,14 @@ Por padrão API e frontend publicam só em `127.0.0.1`. Duas opções:
 - **Seu próprio proxy (nginx, Traefik...):** encaminhe para `127.0.0.1:${WEB_PORT}` e defina `X-Real-IP` com o IP do
   cliente, descartando o valor que vier da internet (`proxy_set_header X-Real-IP $remote_addr;`).
 
-Nunca publique o frontend direto na internet sem esse proxy.
+Sem esse proxy o login responde `503 Trusted ingress is unavailable`. Nunca publique o frontend direto na internet.
 
 ## 4. Criar o administrador (bootstrap)
 
-1. Abra `PUBLIC_APP_URL` e cadastre-se com **exatamente** o `BOOTSTRAP_ADMIN_EMAIL`. Só esse e-mail entra sem convite.
-2. Digite o código de 6 dígitos que chega por e-mail. Esse usuário vira o primeiro administrador.
+1. Abra `PUBLIC_APP_URL` (pelo proxy/HTTPS, ver seção 3) e peça o cadastro com **exatamente** o
+   `BOOTSTRAP_ADMIN_EMAIL`. Só esse e-mail entra sem convite.
+2. Abra o link "Defina sua senha" que chega por e-mail (vale 15 min) e escolha a senha. Se o login pedir um código de
+   6 dígitos, ele também chega por e-mail. Esse usuário vira o primeiro administrador.
 3. Convide os demais usuários pelo app (convites também usam o SMTP).
 
 ## 5. Atualizar a versão
