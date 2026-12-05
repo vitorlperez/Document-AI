@@ -1,4 +1,4 @@
-"""Read-time entitlement resolution: ``comp > subscription > trial > legacy > expired``.
+"""Read-time entitlement resolution: ``comp > subscription > trial > legacy > expired`` (self_host: always ``community``).
 
 Nothing here depends on a job or webhook to expire a trial, comp or grace period: ``now`` is compared on every read.
 The result is cached per session (= per request) and dropped by ``invalidate`` after any mutation.
@@ -35,7 +35,7 @@ class Entitlements:
     organization_id: UUID | None
     account_type: str
     plan_key: str
-    source: str  # comp | subscription | trial | legacy | expired
+    source: str  # comp | subscription | trial | legacy | expired | community
     read_only: bool
     can_have_members: bool
     max_members: int | None
@@ -171,6 +171,9 @@ def resolve_entitlement(
     now = now or datetime.now(UTC)
     settings = _settings(settings) if settings is None else settings
     base = {"organization_id": org.id, "account_type": org.account_type}
+
+    if getattr(settings, "deployment_mode", "cloud") == "self_host":  # community edition: nothing below applies
+        return _from_plan(plan_for("community", settings), source="community", max_members=None, **base)
 
     comp = active_comp(session, org.id, now)
     if comp is not None and account_type_of(comp.plan_key) == org.account_type:

@@ -178,6 +178,8 @@ def trial_already_used(session: Session, user_id: UUID, account_type: str) -> bo
 
 def start_trial(session: Session, org: Organization, user_id: UUID, settings: Settings, now: datetime | None = None) -> None:
     """New organization: local trial (one per creator and type, otherwise the org starts expired/read-only)."""
+    if getattr(settings, "deployment_mode", "cloud") == "self_host":  # community edition has no trial
+        return
     now = now or datetime.now(UTC)
     org.created_by_user_id = user_id
     if trial_already_used(session, user_id, org.account_type):
