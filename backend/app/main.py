@@ -127,6 +127,7 @@ class CookieOriginMiddleware(BaseHTTPMiddleware):
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     runtime_settings = settings or get_settings()
+    runtime_settings.require_sa_key()
     configure_observability()
     docs = runtime_settings.docs_enabled
     app = FastAPI(

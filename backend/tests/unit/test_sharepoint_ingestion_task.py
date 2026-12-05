@@ -110,13 +110,13 @@ def _run_worker(monkeypatch, *, provider_name: str, provider) -> dict:
         def project_successful_sync(self, **kwargs: object) -> None:
             projected.update(kwargs)
 
-    monkeypatch.setattr(tasks, "get_settings", lambda: SimpleNamespace(openai_api_key=None))
+    monkeypatch.setattr(tasks, "get_settings", lambda: SimpleNamespace(openai_api_key=None, openai_base_url=None))
     monkeypatch.setattr(tasks, "build_engine", lambda _: object())
     monkeypatch.setattr(tasks, "build_session_factory", lambda _: lambda: session)
     monkeypatch.setattr(tasks, "IngestionService", FakeIngestionService)
     monkeypatch.setattr(tasks, "IntegrationRegistry", FakeRegistry)
     monkeypatch.setattr(tasks, "EmbeddingService", FakeEmbeddingService)
-    monkeypatch.setattr(tasks, "OpenAIQuestionProvider", lambda _: object())
+    monkeypatch.setattr(tasks, "OpenAIQuestionProvider", lambda _, **__: object())
     monkeypatch.setattr(tasks, "LibraryService", FakeLibraryService)
 
     assert tasks.reconcile_workspace_folder.apply(args=[str(job_id)], throw=True).successful()

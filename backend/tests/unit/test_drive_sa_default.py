@@ -1,11 +1,10 @@
 """Padrão dos robôs Drive SA por DEPLOYMENT_MODE: cloud liga, self_host desliga; o valor explícito vence.
 
-O validador roda em todo componente que carrega Settings (api, worker, beat, MCP).
+O padrão vale em todo componente que carrega Settings; a chave só é exigida no boot da API e do worker.
 """
 
 import pytest
 from cryptography.fernet import Fernet
-from pydantic import ValidationError
 
 from app.core.config import Settings
 
@@ -35,9 +34,11 @@ def test_cloud_sem_flag_liga_os_robos():
     assert s.deployment_mode == "cloud" and s.google_drive_sa_enabled is True
 
 
-def test_cloud_sem_flag_e_sem_chave_fernet_recusa_subir():
-    with pytest.raises(ValidationError, match="GOOGLE_SA_KEY_ENCRYPTION_KEY"):
-        make()
+def test_cloud_sem_flag_e_sem_chave_fernet_carrega_mas_recusa_o_boot():
+    s = make()
+    assert s.google_drive_sa_enabled is True
+    with pytest.raises(ValueError, match="GOOGLE_SA_KEY_ENCRYPTION_KEY is required"):
+        s.require_sa_key()
 
 
 def test_self_host_sem_flag_desliga_os_robos_sem_exigir_chave():
@@ -58,5 +59,5 @@ def test_explicito_vence_pela_variavel_de_ambiente(monkeypatch):
 
 
 def test_self_host_explicito_true_sem_chave_fernet_continua_valueerror():
-    with pytest.raises(ValidationError, match="GOOGLE_SA_KEY_ENCRYPTION_KEY is required"):
-        make(google_drive_sa_enabled=True, **SELF_HOST)
+    with pytest.raises(ValueError, match="GOOGLE_SA_KEY_ENCRYPTION_KEY is required"):
+        make(google_drive_sa_enabled=True, **SELF_HOST).require_sa_key()

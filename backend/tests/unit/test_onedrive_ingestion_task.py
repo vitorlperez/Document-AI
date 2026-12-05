@@ -151,14 +151,14 @@ def test_onedrive_delta_cursor_commits_with_successful_ingestion(monkeypatch) ->
         def project_successful_sync(self, **_: object) -> None:
             return None
 
-    settings = SimpleNamespace(openai_api_key=None)
+    settings = SimpleNamespace(openai_api_key=None, openai_base_url=None)
     monkeypatch.setattr(tasks, "get_settings", lambda: settings)
     monkeypatch.setattr(tasks, "build_engine", lambda _: object())
     monkeypatch.setattr(tasks, "build_session_factory", lambda _: lambda: session)
     monkeypatch.setattr(tasks, "IngestionService", FakeIngestionService)
     monkeypatch.setattr(tasks, "IntegrationRegistry", FakeRegistry)
     monkeypatch.setattr(tasks, "EmbeddingService", FakeEmbeddingService)
-    monkeypatch.setattr(tasks, "OpenAIQuestionProvider", lambda _: object())
+    monkeypatch.setattr(tasks, "OpenAIQuestionProvider", lambda _, **__: object())
     monkeypatch.setattr(tasks, "LibraryService", FakeLibraryService)
 
     result = tasks.reconcile_workspace_folder.apply(args=[str(job_id)], throw=True)
