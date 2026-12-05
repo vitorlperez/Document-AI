@@ -1,11 +1,12 @@
 """Evidence retrieval without generation, always tenant/member scoped (search and fetch tools)."""
 
 import unicodedata
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import and_, case, func, literal_column, or_, select
+from sqlalchemy import Row, and_, case, func, literal_column, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.scoping import OrganizationScope
@@ -23,6 +24,14 @@ from app.workspaces.models import WorkspaceFolder
 MAX_FETCH_CHARS = 100_000  # Claude tolerates ~150k characters per tool result
 MAX_SEARCH_LIMIT = 20
 SNIPPET_CHARS = 400
+CANDIDATES_PER_RESULT = 5  # lexical chunks fetched per requested hit; hybrid.py derives its depth from this
+
+# One ranked chunk row: (Document, DocumentChunk, score, DataSource.provider, WorkspaceFolder.source_id)
+ChunkRow = Row[tuple[Document, DocumentChunk, float, str | None, UUID]]
+
+
+def candidate_depth(limit: int) -> int:
+    return limit * CANDIDATES_PER_RESULT
 
 
 def _fold(text: str) -> str:
@@ -91,13 +100,13 @@ class RetrievalService:
         if not terms or selection is None or not selection.all_folder_ids:
             return []
         limit = max(1, min(limit, MAX_SEARCH_LIMIT))
-        rows = self._lexical_chunks(scope, selection, access, terms, depth=limit * 5)
+        rows = self._lexical_chunks(scope, selection, access, terms, depth=candidate_depth(limit))
         return self._to_hits(rows, terms, access, limit=limit)
 
     def _lexical_chunks(
         self, scope: OrganizationScope, selection: QuestionSelection, access: SpaceAccess, terms: list[str], *,
         depth: int,
-    ) -> list[tuple]:
+    ) -> list[ChunkRow]:
         """Top ``depth`` chunks as ``(Document, DocumentChunk, rank, provider, source_id)``: rank desc, name, id, position."""
         filters = self._scoped(scope, selection, access)
         if self.session.bind is not None and self.session.bind.dialect.name == "postgresql":
@@ -127,7 +136,7 @@ class RetrievalService:
             .limit(depth)
         ).all())
 
-    def _to_hits(self, rows: list[tuple], terms: list[str], access: SpaceAccess, *, limit: int) -> list[SearchHit]:
+    def _to_hits(self, rows: Sequence[ChunkRow], terms: list[str], access: SpaceAccess, *, limit: int) -> list[SearchHit]:
         """Collapse ranked chunk rows into at most ``limit`` hits (best chunk per file), with Space seals and snippet."""
         # One logical file = (source, external id): copies in several folders collapse into the best-ranked hit.
         best: dict[tuple[UUID, str], SearchHit] = {}
