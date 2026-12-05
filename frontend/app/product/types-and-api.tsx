@@ -1,7 +1,7 @@
 "use client";
 
 import { FileText, FolderOpen, HardDrive, Table2 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { errorDetail } from "../api-error-detail";
 import { cleanAnswerForDisplay } from "../answer-display";
 import { mergeSpaceTags } from "../question-spaces";
@@ -10,7 +10,7 @@ import { type MentionCandidate } from "../mention-composer";
 import { type CatalogFolder } from "../new-space-options";
 import { ProviderLogo, type ProviderLogoName } from "../provider-logo";
 import type { LibraryIndexingFields } from "../library-indexing-status";
-import { CLOUD_EDITION, normalizeEdition, type Edition } from "./edition-model.mjs";
+import { setEditionFetcher } from "./edition-store";
 import { PLAN_ERROR_EVENT, planErrorFromResponse, type PlanBlock, type PlanErrorInfo } from "./plan-model";
 
 export * from "./plan-model";
@@ -69,20 +69,8 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 // ── Edição (GET /meta/edition, rota pública fora de /v1) ──────────────────────
-let editionRequest: Promise<Edition> | null = null;
-/** Uma única chamada por carga de página, compartilhada por todos os hooks; falha de rede/HTTP ⇒ cloud (comportamento de hoje). */
-export function loadEdition(): Promise<Edition> {
-  editionRequest ??= api<unknown>("/meta/edition", { cache: "no-store" }).then(normalizeEdition, () => CLOUD_EDITION);
-  return editionRequest;
-}
-/** `null` enquanto carrega; depois a edição (cloud no fallback). Quem renderiza a landing precisa esperar o `null` acabar. */
-export function useEditionState(): Edition | null {
-  const [edition, setEdition] = useState<Edition | null>(null);
-  useEffect(() => { let alive = true; void loadEdition().then((value) => { if (alive) setEdition(value); }); return () => { alive = false; }; }, []);
-  return edition;
-}
-/** Para a UI atrás do login: cloud enquanto a edição não resolve (já resolvida bem antes dessas telas abrirem). */
-export const useEdition = (): Edition => useEditionState() ?? CLOUD_EDITION;
+setEditionFetcher(() => api<unknown>("/meta/edition", { cache: "no-store" }));
+export { loadEdition, useEditionState } from "./edition-store";
 export const isUuid = (value: string | undefined): value is string => Boolean(value && UUID.test(value));
 export const isInvitationToken = (value: string | undefined): value is string => Boolean(value && /^[A-Za-z0-9_-]{20,128}$/.test(value));
 export const messageFor = (error: unknown) => error instanceof TypeError ? "Não conseguimos nos conectar ao serviço. Confira sua conexão e tente novamente." : error instanceof ApiError && error.status >= 500 ? "O serviço está temporariamente indisponível. Tente novamente em instantes." : error instanceof ApiError && error.status === 403 ? "Você não tem permissão para esta ação." : error instanceof Error ? error.message : "Ocorreu um erro inesperado.";

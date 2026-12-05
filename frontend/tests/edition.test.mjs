@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { CLOUD_EDITION, billingUiVisible, hostedLoginVisible, isSelfHost, landingGate, normalizeEdition } from "../app/product/edition-model.mjs";
-import { PLAN_TITLES, planLabel, planTitle, sourceLabel } from "../app/product/plan-model.ts";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { BillingGate, HostedLoginGate, LandingGate } from "../app/product/edition-gate.tsx";
+import { getResolvedEdition, loadEdition, resetEditionStore, setEditionFetcher } from "../app/product/edition-store.ts";
+import { PLAN_TITLES, planDialogCopy, planLabel, planTitle, sourceLabel } from "../app/product/plan-model.ts";
 
 const SELF_HOST = { mode: "self_host", auth_provider: "local", billing_enabled: false, signup: "invite_only", ee_features: [] };
 
@@ -26,8 +29,8 @@ test("cloud = comportamento atual: landing, planos e botão hospedado visíveis"
   assert.equal(hostedLoginVisible(CLOUD_EDITION), true);
 });
 
-test("self_host: / e /empresas redirecionam, sem renderizar landing antes da resposta", () => {
-  assert.equal(landingGate(null, true), "pending");
+test("self_host: / e /empresas só redirecionam com resposta self_host; edição desconhecida = landing (otimista)", () => {
+  assert.equal(landingGate(null, true), "landing");
   assert.equal(landingGate(SELF_HOST, true), "redirect");
   assert.equal(landingGate(SELF_HOST, false), "app");
   assert.equal(landingGate(null, false), "app");
@@ -52,12 +55,48 @@ test("plano community: rótulo 'Community', sem pill de trial/somente-leitura", 
   assert.equal(planLabel(community), null);
 });
 
-test("fiação: UI de plano usa a edição e a landing espera a resposta", () => {
-  const ui = readFileSync(new URL("../app/product/plan-ui.tsx", import.meta.url), "utf8");
-  for (const name of ["PlanBillingSection", "PersonalTeamUpgrade", "UpgradeToBusinessForm"]) assert.match(ui, new RegExp(`export function ${name}\\(props[^)]*\\) \\{ const edition = useEdition\\(\\); return billingUiVisible\\(edition\\)`));
-  const login = readFileSync(new URL("../app/product/custom-login.tsx", import.meta.url), "utf8");
-  assert.match(login, /hostedLoginVisible\(edition\) && <>/);
-  const app = readFileSync(new URL("../app/product-app.tsx", import.meta.url), "utf8");
-  assert.match(app, /landingGate\(edition, onLanding\)/);
-  assert.match(app, /gate === "pending" \|\| gate === "redirect"\) return <Loading \/>/);
+const h = createElement;
+const child = h("p", null, "CHILD");
+const renderGate = (Gate, edition) => { resetEditionStore(edition); return renderToStaticMarkup(h(Gate, null, child)); };
+
+test("render: self_host resolvido → wrappers de cobrança e SSO não renderizam nada na primeira passada", () => {
+  assert.equal(renderGate(BillingGate, SELF_HOST), "");
+  assert.equal(renderGate(HostedLoginGate, SELF_HOST), "");
+});
+test("render: edição desconhecida (null) também não renderiza cobrança nem SSO", () => {
+  assert.equal(renderGate(BillingGate, null), "");
+  assert.equal(renderGate(HostedLoginGate, null), "");
+});
+test("render: cloud resolvida → cobrança e SSO renderizam como hoje", () => {
+  assert.match(renderGate(BillingGate, CLOUD_EDITION), /CHILD/);
+  assert.match(renderGate(HostedLoginGate, CLOUD_EDITION), /CHILD/);
+});
+test("render: landing com edição null renderiza a landing (SSR da cloud intacto); self_host mostra o redirecionamento", () => {
+  const props = { landing: h("main", null, "LANDING"), redirecting: h("main", null, "REDIRECT") };
+  assert.match(renderToStaticMarkup(h(LandingGate, { edition: null, ...props })), /LANDING/);
+  assert.match(renderToStaticMarkup(h(LandingGate, { edition: CLOUD_EDITION, ...props })), /LANDING/);
+  assert.match(renderToStaticMarkup(h(LandingGate, { edition: SELF_HOST, ...props })), /REDIRECT/);
+});
+
+test("store: sucesso fica em cache; falha NÃO fica presa e a próxima chamada tenta de novo", async () => {
+  resetEditionStore();
+  let calls = 0; let fail = true;
+  setEditionFetcher(async () => { calls += 1; if (fail) throw new Error("down"); return SELF_HOST; });
+  assert.deepEqual(await loadEdition(), CLOUD_EDITION);
+  assert.equal(getResolvedEdition(), null);
+  fail = false;
+  assert.deepEqual(await loadEdition(), SELF_HOST);
+  assert.deepEqual(getResolvedEdition(), SELF_HOST);
+  await loadEdition();
+  assert.equal(calls, 2);
+  resetEditionStore();
+});
+
+test("planDialogCopy sem UI de cobrança: nenhum CTA de plano e texto neutro", () => {
+  for (const code of ["personal_no_members", "seat_limit", "trial_expired", "read_only", "space_limit", "automation_limit", "api_key_limit", "data_source_limit", "active_document_limit", "feature_unavailable", "provider_unavailable", "usage_limit"]) {
+    const copy = planDialogCopy({ code, limit: 3, used: 3 }, { plan: { account_type: "business" }, role: "owner", billing: false });
+    assert.equal(copy.cta, "none", code);
+    assert.doesNotMatch(`${copy.title} ${copy.message}`, /plano|assin|Assine|empresa/i, code);
+  }
+  assert.equal(planDialogCopy({ code: "seat_limit", limit: 3, used: 3 }, { plan: { account_type: "business" }, role: "owner" }).cta, "plans");
 });

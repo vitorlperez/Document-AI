@@ -8,8 +8,8 @@ import { Enter, Spinner } from "../ui";
 import { Brand } from "../brand";
 import { ThemeToggle } from "../theme-toggle";
 import { authCallbackMessage, authErrorMessage, safeInvitationReturnTo } from "./auth-navigation.mjs";
-import { hostedLoginVisible } from "./edition-model.mjs";
-import { api, parseSignupIntent, saveSignupIntent, useEdition } from "./types-and-api";
+import { HostedLoginGate } from "./edition-gate";
+import { api, parseSignupIntent, saveSignupIntent, useEditionState } from "./types-and-api";
 import "../custom-login.css";
 
 type Mode = "sign-in" | "sign-up" | "forgot" | "reset" | "verify";
@@ -18,7 +18,7 @@ type AuthResult = { status: "authenticated" | "email_verification_required" | "h
 export function SignIn({ onLogin, initialMode = "sign-in", resetToken, returnTo, passwordReset = false }: {
   onLogin: () => void; initialMode?: "sign-in" | "sign-up"; resetToken?: string; returnTo?: string; passwordReset?: boolean;
 }) {
-  const edition = useEdition();
+  const edition = useEditionState();
   const [mode, setMode] = useState<Mode>(resetToken ? "reset" : initialMode);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -119,7 +119,7 @@ export function SignIn({ onLogin, initialMode = "sign-in", resetToken, returnTo,
       </form>
       <span role="status" className="sr-only">{busy ? "Processando seu acesso…" : ""}</span>
       {mode === "verify" && <button type="button" disabled={busy} onClick={() => { void resendCode(); }} className="login-text-button">Reenviar código</button>}
-      {(mode === "sign-in" || mode === "sign-up") ? <>{hostedLoginVisible(edition) && <><div className="login-divider"><span>ou</span></div><button type="button" onClick={onLogin} disabled={busy} className="login-secondary mo-interactive"><ShieldCheck size={18} aria-hidden="true" /> Continuar com SSO ou outro método</button></>}<p className="login-switch">{mode === "sign-in" ? "Ainda não tem uma conta?" : "Já tem uma conta?"} <button type="button" disabled={busy} onClick={() => changeMode(mode === "sign-in" ? "sign-up" : "sign-in")} className="login-text-button">{mode === "sign-in" ? "Criar conta" : "Entrar"}</button></p></> : <button type="button" disabled={busy} onClick={() => changeMode("sign-in")} className="login-back"><ArrowLeft size={16} /> Voltar para entrar</button>}
+      {(mode === "sign-in" || mode === "sign-up") ? <><HostedLoginGate><div className="login-divider"><span>ou</span></div><button type="button" onClick={onLogin} disabled={busy} className="login-secondary mo-interactive"><ShieldCheck size={18} aria-hidden="true" /> Continuar com SSO ou outro método</button></HostedLoginGate><p className="login-switch">{mode === "sign-in" ? (edition?.signup === "invite_only" ? "Recebeu um convite?" : "Ainda não tem uma conta?") : "Já tem uma conta?"} <button type="button" disabled={busy} onClick={() => changeMode(mode === "sign-in" ? "sign-up" : "sign-in")} className="login-text-button">{mode === "sign-in" ? "Criar conta" : "Entrar"}</button></p></> : <button type="button" disabled={busy} onClick={() => changeMode("sign-in")} className="login-back"><ArrowLeft size={16} /> Voltar para entrar</button>}
       <p className="login-security"><LockKeyhole size={14} aria-hidden="true" /> Acesso protegido para o conhecimento da sua equipe.</p>
     </Enter></section>
   </main>;

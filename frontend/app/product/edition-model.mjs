@@ -19,19 +19,18 @@ export function normalizeEdition(raw) {
 
 export const isSelfHost = (edition) => edition?.mode === "self_host";
 
-/** Planos, checkout, upgrade e fatura só existem na nuvem com provedor de cobrança configurado. */
-export const billingUiVisible = (edition) => !isSelfHost(edition) && edition?.billing_enabled !== false;
+/** Planos, checkout, upgrade e fatura só existem na nuvem com provedor de cobrança configurado (edição desconhecida = false). */
+export const billingUiVisible = (edition) => Boolean(edition) && !isSelfHost(edition) && edition.billing_enabled !== false;
 
 /** O botão hospedado ("Continuar com SSO ou outro método", WorkOS) some com login local. */
-export const hostedLoginVisible = (edition) => edition?.auth_provider !== "local";
+export const hostedLoginVisible = (edition) => Boolean(edition) && edition.auth_provider !== "local";
 
 /**
- * Landing pública ("/" e "/empresas"): `edition === null` = ainda carregando → "pending" (sem renderizar a landing,
- * para self_host não piscar marketing); self_host → "redirect" para /login; cloud → "landing".
+ * Landing pública ("/" e "/empresas"): render otimista — edição desconhecida (null) = "landing" (SSR idêntico ao da cloud);
+ * o cliente só redireciona para /login quando a resposta for self_host.
  */
 export function landingGate(edition, onLandingPath) {
   if (!onLandingPath) return "app";
-  if (edition === null || edition === undefined) return "pending";
   return isSelfHost(edition) ? "redirect" : "landing";
 }
 

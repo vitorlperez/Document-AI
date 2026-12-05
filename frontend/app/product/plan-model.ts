@@ -87,8 +87,21 @@ export function planLabel(plan: PlanBlock | null | undefined, now: number = Date
 export type PlanDialogCopy = { title: string; message: string; usage: string | null; cta: "upgrade" | "plans" | "none"; ctaLabel: string };
 const formatLimit = (limit: number | null, used: number | null) => limit === null ? null : used === null ? `Limite do plano: ${limit}` : `${used} de ${limit} em uso`;
 
+/** Sem UI de cobrança (self_host): limite é decisão do administrador da instância; nunca CTA de plano/upgrade. */
+function neutralDialogCopy(info: PlanErrorInfo): PlanDialogCopy {
+  const usage = formatLimit(info.limit, info.used);
+  const none = { cta: "none" as const, ctaLabel: "" };
+  switch (info.code) {
+    case "provider_unavailable": return { title: "Conector indisponível", message: "Este conector não está disponível nesta instância. Fale com o administrador da instância.", usage: null, ...none };
+    case "feature_unavailable": return { title: "Recurso indisponível", message: "Este recurso não está disponível nesta instância. Fale com o administrador da instância.", usage: null, ...none };
+    case "usage_limit": return { title: "Limite de uso atingido", message: "O limite de uso definido pelo administrador da instância foi atingido. Fale com o administrador da instância.", usage, ...none };
+    default: return { title: "Limite atingido", message: "Este limite foi definido pelo administrador da instância. Fale com o administrador da instância.", usage, ...none };
+  }
+}
+
 /** Texto do diálogo de upgrade a partir do erro e do contexto da organização. */
-export function planDialogCopy(info: PlanErrorInfo, context: { plan?: PlanBlock | null; role?: string }): PlanDialogCopy {
+export function planDialogCopy(info: PlanErrorInfo, context: { plan?: PlanBlock | null; role?: string; billing?: boolean }): PlanDialogCopy {
+  if (context.billing === false) return neutralDialogCopy(info);
   const personal = isPersonal(context.plan);
   const owner = context.role === "owner";
   const usage = formatLimit(info.limit, info.used);
