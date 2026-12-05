@@ -1,4 +1,4 @@
-"""Pacote Arquivio Enterprise (licença comercial própria; ver ee/LICENSE).
+"""Pacote Arquivio Enterprise (licença comercial própria; ver ee/LICENSE.txt).
 
 O núcleo só importa este pacote em ``app/core/edition.py``.
 """

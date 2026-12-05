@@ -5,7 +5,6 @@ O token cru nunca é logado.
 """
 
 import logging
-from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 
@@ -23,22 +22,32 @@ class EditionInfo:
 COMMUNITY = EditionInfo(mode="community")
 
 
-def load_edition(
-    token: str | None,
-    *,
-    now: date | datetime | None = None,
-    public_keys: Sequence[str | bytes] | None = None,
-) -> EditionInfo:
-    if token is None or not token.strip():
+def load_edition(token: object, *, now: date | datetime | None = None) -> EditionInfo:
+    """``token`` é o texto cru da licença. Chaves públicas NUNCA vêm de config: usa só o
+    ``PUBLIC_KEYS`` embutido em ee (testes o substituem por monkeypatch do módulo)."""
+    if token is None:
+        return COMMUNITY
+    if not isinstance(token, str):
+        logger.warning("enterprise license ignored: token is not text (%s)", type(token).__name__)
+        return EditionInfo(mode="community", error="license token is not text")
+    if not token.strip():
         return COMMUNITY
     try:
         from ee.license.verify import LICENSE_OK_STATES, verify_license
-    except ImportError:
-        return COMMUNITY
+    except ImportError as exc:
+        if isinstance(exc, ModuleNotFoundError) and exc.name == "ee":
+            logger.warning(
+                "license configured but ee package is not installed; running as community"
+            )
+            return COMMUNITY
+        logger.error("ee package failed to import (%s); running as community", type(exc).__name__)
+        return EditionInfo(mode="community", error="ee package unavailable")
     try:
-        status = verify_license(token, now=now, public_keys=public_keys)
-    except Exception:  # noqa: BLE001 - defesa final: o boot nunca cai por causa da licença
-        logger.warning("license verification crashed; running as community", exc_info=False)
+        status = verify_license(token, now=now)
+    except Exception as exc:  # noqa: BLE001 - defesa final: o boot nunca cai por causa da licença
+        logger.warning(
+            "license verification crashed (%s); running as community", type(exc).__name__
+        )
         return EditionInfo(mode="community", error="license verification failed")
 
     if status.state in LICENSE_OK_STATES:

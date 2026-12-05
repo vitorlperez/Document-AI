@@ -3,6 +3,7 @@
 import base64
 import binascii
 import json
+import re
 from dataclasses import dataclass
 from datetime import date
 
@@ -30,11 +31,21 @@ def b64url_encode(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
 
 
+_B64URL_RE = re.compile(r"[A-Za-z0-9_-]+")
+_ISO_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
 def b64url_decode(text: str) -> bytes:
+    """Decodifica base64url sem padding, de forma estrita e canônica (um texto por valor)."""
+    if not _B64URL_RE.fullmatch(text):
+        raise LicenseFormatError("base64 inválido")
     try:
-        return base64.b64decode(text + "=" * (-len(text) % 4), altchars=b"-_", validate=True)
+        data = base64.b64decode(text + "=" * (-len(text) % 4), altchars=b"-_", validate=True)
     except (binascii.Error, ValueError) as exc:
         raise LicenseFormatError("base64 inválido") from exc
+    if b64url_encode(data) != text:
+        raise LicenseFormatError("base64 não canônico")
+    return data
 
 
 def split_token(token: object) -> tuple[bytes, bytes]:
@@ -51,7 +62,7 @@ def split_token(token: object) -> tuple[bytes, bytes]:
 
 
 def _date(value: object, name: str) -> date:
-    if not isinstance(value, str):
+    if not isinstance(value, str) or not _ISO_DATE_RE.fullmatch(value):
         raise LicenseFormatError(f"{name} não é data ISO")
     try:
         return date.fromisoformat(value)

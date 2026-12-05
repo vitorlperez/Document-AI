@@ -16,7 +16,7 @@ from pathlib import Path
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from ee.license.token import PREFIX, SUPPORTED_VERSION, b64url_encode
+from ee.license.token import PREFIX, SUPPORTED_VERSION, b64url_encode, parse_claims
 
 
 def _public_b64(key: Ed25519PrivateKey) -> str:
@@ -63,6 +63,7 @@ def sign(
         "instance_id": instance_id,
     }
     raw = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    parse_claims(raw)  # nunca assina um payload que a verificação rejeitaria (ValueError)
     return f"{PREFIX}.{b64url_encode(raw)}.{b64url_encode(key.sign(raw))}"
 
 
@@ -86,8 +87,8 @@ def main(argv: list[str] | None = None) -> int:
     missing = [n for n in required if getattr(args, n) is None]
     if missing:
         p.error("faltam: " + ", ".join("--" + n.replace("_", "-") for n in missing))
-    print(
-        sign(
+    try:
+        token = sign(
             args.key_file,
             license_id=args.license_id,
             customer=args.customer,
@@ -97,7 +98,9 @@ def main(argv: list[str] | None = None) -> int:
             features=[f for f in args.features.split(",") if f],
             instance_id=args.instance_id,
         )
-    )
+    except (ValueError, TypeError, OSError) as exc:
+        p.error(str(exc))
+    print(token)
     return 0
 
 
