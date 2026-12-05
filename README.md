@@ -101,7 +101,7 @@ Requirements: [uv](https://docs.astral.sh/uv/) (CI and Docker use 0.12.19), Pyth
 
 ```bash
 cd backend
-uv sync --extra dev --python 3.12   # creates .venv from uv.lock
+uv sync --extra dev --extra cloud --python 3.12   # creates .venv from uv.lock; without --extra cloud only self_host/local work
 source .venv/bin/activate
 alembic upgrade head
 uvicorn app.main:app --reload --port 8000
