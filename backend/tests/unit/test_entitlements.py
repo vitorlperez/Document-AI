@@ -67,7 +67,6 @@ def test_legacy_equals_settings_and_is_unrestricted(session) -> None:
     assert ent.can_have_members and ent.max_members is None and ent.max_spaces is None
     assert ent.monthly_limits() == monthly_limits(SETTINGS)
     assert ent.active_documents == active_document_limit(SETTINGS) == 3_000
-    assert ent.max_automations == 20
 
 
 def test_catalog_matches_the_owner_decisions() -> None:
@@ -157,8 +156,10 @@ def test_comp_of_the_wrong_account_type_is_ignored(session) -> None:
 
 
 def test_limits_override_is_validated_and_unlimited_is_explicit() -> None:
-    assert validate_limits_override({"max_members": "unlimited", "max_automations": 50, "mcp_enabled": True}) == {
-        "max_members": None, "max_automations": 50, "mcp_enabled": True}
+    assert validate_limits_override({"max_members": "unlimited", "mcp_enabled": True}) == {
+        "max_members": None, "mcp_enabled": True}
+    # keys of the removed automations/webhooks features (old comps) are ignored, not rejected
+    assert validate_limits_override({"max_members": 3, "max_automations": 50, "webhooks_enabled": True}) == {"max_members": 3}
     for bad in ({"price": 1}, {"max_members": -1}, {"max_members": "lots"}, {"mcp_enabled": "yes"}):
         with pytest.raises(ValueError):
             validate_limits_override(bad)

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from app.api.ingestion import document_failures, documents
-from app.audit_usage.models import AuditLog, SavedQuery
+from app.audit_usage.models import AuditLog
 from app.audit_usage.service import UsageLimitExceeded, active_document_limit
 from app.core.models import Base
 from app.core.scoping import OrganizationScope
@@ -854,21 +854,13 @@ def test_admin_removes_a_whole_local_workspace_without_touching_the_source(sessi
         embedding_model="test",
     )
     selection = WorkspaceFolderSelection(workspace_folder_id=folder.id, kind="folder", external_folder_id="folder-1")
-    saved = SavedQuery(
-        organization_id=organization.id,
-        workspace_folder_id=folder.id,
-        user_id=admin.id,
-        name="Local query",
-        query="What is local?",
-        filters={},
-    )
     terminal_job = ProcessingJob(
         organization_id=organization.id,
         workspace_folder_id=folder.id,
         idempotency_key="terminal-workspace-removal",
         status=ProcessingJobStatus.READY,
     )
-    session.add_all([chunk, selection, saved, terminal_job])
+    session.add_all([chunk, selection, terminal_job])
     session.flush()
 
     removed = IngestionService(session).remove_workspace(
@@ -881,7 +873,6 @@ def test_admin_removes_a_whole_local_workspace_without_touching_the_source(sessi
     assert session.get(WorkspaceFolder, folder.id) is None
     assert session.get(Document, document.id) is None
     assert session.get(DocumentChunk, chunk.id) is None
-    assert session.get(SavedQuery, saved.id) is None
     assert session.get(WorkspaceFolderSelection, selection.id) is None
     assert session.get(ProcessingJob, terminal_job.id) is None
     assert session.get(DataSource, source_id) is not None

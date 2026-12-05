@@ -111,7 +111,6 @@ def test_expired_trial_is_read_only_but_data_stays_readable(auth_api) -> None:
     client, factory, gateway, _ = auth_api
     login(client, gateway)
     org = create_org(client, "business", "Acme")["id"]
-    assert client.post(f"/organizations/{org}/automations", json={}).status_code != 402  # trial: not blocked by plan
     set_org(factory, org, trial_ends_at=NOW() - timedelta(minutes=1))
     listed = client.get("/organizations").json()[0]
     assert (listed["entitlement_source"], listed["read_only"]) == ("expired", True)

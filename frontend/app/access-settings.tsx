@@ -86,7 +86,7 @@ export function AccessSettings({ organizationId, api, orgRole = "member" }: { or
     } catch (caught) { showError(caught); } finally { setBusy(false); }
   }
   async function revoke(key: Key) {
-    if (!window.confirm(`Revogar a chave ${key.name}? As automações que a usam perderão o acesso imediatamente. Esta ação não pode ser desfeita.`)) return;
+    if (!window.confirm(`Revogar a chave ${key.name}? Quem usa esta chave perderá o acesso imediatamente. Esta ação não pode ser desfeita.`)) return;
     setBusy(true); setError(null);
     try { await api(`${base}/api-keys/${key.id}`, { method: "DELETE" }); await load(); }
     catch (caught) { showError(caught); } finally { setBusy(false); }
@@ -107,7 +107,7 @@ export function AccessSettings({ organizationId, api, orgRole = "member" }: { or
   const revokeButton = (key: Key) => <button type="button" disabled={busy} onClick={() => void revoke(key)} aria-label={`Revogar a chave ${key.name}`} className={btn("danger-ghost", "sm")}>Revogar</button>;
   return <section className="mt-5 rounded-lg border border-line-soft bg-panel p-4 text-sm sm:p-5" aria-labelledby="api-keys-title" aria-busy={busy || loading}>
     <div className="flex items-center gap-2"><KeyRound size={18} className="text-primary" aria-hidden="true" /><h2 id="api-keys-title" ref={heading} tabIndex={-1} className="text-base font-semibold outline-none">Chaves de API</h2></div>
-    <p className="mt-1.5 text-[13px] text-muted-foreground">Chaves para automações e integrações lerem os documentos da organização pela API pública. Cada chave só funciona enquanto quem a criou tiver acesso ativo.</p>
+    <p className="mt-1.5 text-[13px] text-muted-foreground">Chaves para integrações lerem os documentos da organização pela API pública. Cada chave só funciona enquanto quem a criou tiver acesso ativo.</p>
     {error && <ErrorState className="mt-3" title="Não foi possível atualizar o acesso" description={error} actions={loadFailed && <button type="button" onClick={() => void firstLoad()} className="mo-interactive min-h-11 underline">Tentar novamente</button>} />}
     {loading ? <LoadingBlock label="Carregando chaves…" className="mt-4 space-y-5">
       <SkeletonLine width="45%" />

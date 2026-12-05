@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session
 
 from app.access.models import ApiKey
 from app.audit_usage.models import AuditLog
-from app.automations.models import Automation
 from app.core.config import Settings
 from app.entitlements.catalog import (
     BUSINESS,
@@ -116,16 +115,6 @@ def require_space_quota(session: Session, organization_id: UUID) -> None:
     used = session.scalar(select(func.count()).select_from(Space).where(
         Space.organization_id == organization_id, Space.archived_at.is_(None))) or 0
     _quota(ent, "space_limit", ent.max_spaces, used)
-
-
-def require_automation_quota(session: Session, organization_id: UUID) -> None:
-    ent = entitlements_for(session, organization_id)
-    require_writable(ent)
-    used = session.scalar(select(func.count()).select_from(Automation).where(
-        Automation.organization_id == organization_id)) or 0
-    if ent.max_automations is not None and used >= ent.max_automations:
-        raise EntitlementError("automation_limit", "automation_limit_reached", limit=ent.max_automations, used=used,
-                               upgrade_to=_upgrade_to(ent))
 
 
 def require_api_key_quota(session: Session, organization_id: UUID) -> None:
@@ -255,22 +244,6 @@ def downgrade_to_personal(
     org.account_type = PERSONAL
     org.account_type_changed_at = datetime.now(UTC)
     invalidate(session, org.id)
-    paused = _pause_excess_automations(session, org, settings)
     _audit(session, org.id, actor_user_id, "organization.downgraded")
     project(session, org, settings)
-    org._paused_automations = paused  # type: ignore[attr-defined]
     return org
-
-
-def _pause_excess_automations(session: Session, org: Organization, settings: Settings) -> int:
-    """Never delete: automations above the new ceiling are only disabled (oldest stay enabled)."""
-    ent = entitlements_for(session, org.id, settings)
-    if ent.max_automations is None:
-        return 0
-    enabled = list(session.scalars(select(Automation).where(
-        Automation.organization_id == org.id, Automation.enabled.is_(True)).order_by(Automation.created_at, Automation.id)))
-    excess = enabled[ent.max_automations:]
-    for automation in excess:
-        automation.enabled = False
-    session.flush()
-    return len(excess)

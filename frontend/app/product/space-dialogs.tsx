@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from "re
 import { TriangleAlert } from "lucide-react";
 import { useDialogBackdropClose } from "../modal-dismiss";
 import { btn, closeDialogAnimated } from "../ui";
-import "./automation-modal.css";
+import "./modal-dialog.css";
 
 /**
  * Diálogo de confirmação dos Espaços no padrão dos modais do app (<dialog> nativo, foco preso, retorno de foco,
@@ -45,9 +45,9 @@ export function SpaceConfirmDialog({ title, children, confirmLabel, busyLabel, b
     event.preventDefault(); items[next].focus();
   }
   return <dialog ref={dialog} role="alertdialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={descId} aria-busy={busy}
-    className="automation-modal automation-modal-confirm" data-arquivio-motion-root="" onKeyDown={trapFocus}
+    className="modal-dialog modal-dialog-confirm" data-arquivio-motion-root="" onKeyDown={trapFocus}
     onCancel={(event) => { event.preventDefault(); requestClose(); }}>
-    <section data-arquivio-motion="panel" className="automation-modal-panel">
+    <section data-arquivio-motion="panel" className="modal-dialog-panel">
       <div className="flex items-start gap-3">
         <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-full bg-[var(--btn-danger-soft-bg)] text-[var(--btn-danger-soft-fg)]"><TriangleAlert size={20} /></span>
         <div className="min-w-0"><h2 id={titleId} className="text-xl font-semibold">{title}</h2><div id={descId} className="mt-2 space-y-2 text-sm">{children}</div></div>

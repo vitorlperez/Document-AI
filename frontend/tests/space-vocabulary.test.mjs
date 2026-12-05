@@ -6,7 +6,6 @@ import test from "node:test";
 const files = [
   "../app/product/integrations-screen.tsx",
   "../app/product/library-screen.tsx",
-  "../app/product/automation-folder-picker.tsx",
   "../app/new-space-options.ts",
 ];
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");

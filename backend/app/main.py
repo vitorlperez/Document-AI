@@ -18,8 +18,6 @@ from app.api.answer_export import router as answer_export_router
 from app.api.answer_feedback import router as answer_feedback_router
 from app.api.auth import current_user
 from app.api.auth import router as auth_router
-from app.api.automation_webhooks import router as automation_webhooks_router
-from app.api.automations import router as automations_router
 from app.api.billing import public_router as plans_router
 from app.api.billing import router as billing_router
 from app.api.clickup_tasks import router as clickup_tasks_router
@@ -34,13 +32,11 @@ from app.api.insights import router as insights_router
 from app.api.integrations import router as integrations_router
 from app.api.library import router as library_router
 from app.api.mcp_admin import router as mcp_admin_router
-from app.api.notifications import router as notifications_router
 from app.api.onboarding import router as onboarding_router
 from app.api.org_search import router as org_search_router
 from app.api.overview import router as overview_router
 from app.api.platform import router as platform_router
 from app.api.public_v1 import router as public_v1_router
-from app.api.saved_queries import router as saved_queries_router
 from app.api.spaces import router as spaces_router
 from app.api.usage import router as usage_router
 from app.billing.provider import build_provider
@@ -154,7 +150,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redirect_uri=runtime_settings.google_oauth_redirect_uri,
     )
     app.state.ingestion_dispatcher = CeleryIngestionDispatcher(create_celery_app(runtime_settings))
-    app.state.automation_send_task = create_celery_app(runtime_settings).send_task
+    app.state.celery_send_task = create_celery_app(runtime_settings).send_task
     app.state.semantic_provider = OpenAIQuestionProvider(
         runtime_settings.openai_api_key.get_secret_value() if runtime_settings.openai_api_key else None,
         evidence_context_chars=runtime_settings.evidence_context_chars,
@@ -201,12 +197,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(billing_router, dependencies=authenticated)
     app.include_router(drive_sa_router, dependencies=authenticated)
     app.include_router(integrations_router, dependencies=authenticated)
-    app.include_router(saved_queries_router, dependencies=authenticated)
     app.include_router(usage_router, dependencies=authenticated)
     app.include_router(insights_router, dependencies=authenticated)
-    app.include_router(notifications_router, dependencies=authenticated)
-    app.include_router(automations_router, dependencies=authenticated)
-    app.include_router(automation_webhooks_router, dependencies=authenticated)
     app.include_router(ingestion_router, dependencies=authenticated)
     app.include_router(library_router, dependencies=authenticated)
     app.include_router(spaces_router, dependencies=authenticated)

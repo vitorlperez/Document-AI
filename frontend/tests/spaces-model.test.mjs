@@ -30,9 +30,9 @@ test("who can manage members", () => {
 
 test("impact sentence is plain Portuguese", () => {
   assert.equal(
-    impactSentence("Bruno", { documents_lost: 214, conversations_hidden: 3, automations_paused: 1 }),
-    "Bruno deixará de ver 214 documentos. 3 conversas terão trechos ocultados. 1 automação será pausada.");
+    impactSentence("Bruno", { documents_lost: 214, conversations_hidden: 3 }),
+    "Bruno deixará de ver 214 documentos. 3 conversas terão trechos ocultados.");
   assert.equal(
-    impactSentence("Ana", { documents_lost: 1, conversations_hidden: 0, automations_paused: 0 }),
+    impactSentence("Ana", { documents_lost: 1, conversations_hidden: 0 }),
     "Ana deixará de ver 1 documento.");
 });

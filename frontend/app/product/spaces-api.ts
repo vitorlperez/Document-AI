@@ -16,7 +16,7 @@ export type TreeFolder = { id: string; name: string; has_children: boolean; sour
 /** Pasta (qualquer profundidade) concedida ao Espaço. `ancestor_ids` = pai … raiz da conexão, para o estado indeterminado.
  *  `node_id: null` = grant órfão (a pasta saiu do catálogo): não concede nada agora e só se desfaz pelo `grant_id`. */
 export type NodeGrant = { grant_id: string; orphan?: boolean; node_id: string | null; source_id: string; name: string; path: string | null; ancestor_ids: string[] };
-export type SpaceImpact = { documents_lost: number; conversations_hidden: number; automations_paused: number; followed_queries_cleared?: number };
+export type SpaceImpact = { documents_lost: number; conversations_hidden: number };
 /** Pasta conectada como a organização a vê (GET /workspace-folders). Para admin, `readable:false` = só metadados operacionais. */
 export type SpaceFolder = { id: string; name: string; status: string; spaces: SpaceRef[]; readable?: boolean; source_id?: string; source_provider?: string | null; source_account?: string | null; selection_kind?: string };
 /** Candidato a membro: usuário da organização (GET /organizations/{id}/people — só `user_id` e e-mail; owner, admin ou responsável de algum Espaço). */
