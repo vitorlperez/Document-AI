@@ -14,6 +14,14 @@ def drive_sa_enabled_default(explicit: bool | None, deployment_mode: str) -> boo
     return explicit if explicit is not None else deployment_mode == "cloud"
 
 
+# Answer/planner models per non-OpenAI provider, used when the operator sets neither LLM_*_MODEL nor
+# AGENT_*_MODEL. Claude IDs are the current Sonnet/Haiku; OpenRouter routes to the same OpenAI models.
+PROVIDER_MODEL_DEFAULTS: dict[str, dict[str, str]] = {
+    "anthropic": {"answer": "claude-sonnet-5-5", "planner": "claude-haiku-5-5"},
+    "openrouter": {"answer": "openai/gpt-5-mini", "planner": "openai/gpt-5-nano"},
+}
+
+
 class Settings(BaseSettings):
     """Runtime configuration with no permissive production defaults."""
 
@@ -245,6 +253,14 @@ class Settings(BaseSettings):
     sync_scheduler_failure_cooldown_minutes: int = 30
     sync_scheduler_slo_grace_hours: int = 2
     openai_api_key: SecretStr | None = None
+    # LLM that writes the answers (embeddings always use OPENAI_API_KEY). The provider key is checked
+    # when the API boots (build_question_provider), not here: Worker, Beat and MCP load Settings too.
+    llm_provider: Literal["openai", "anthropic", "openrouter"] = "openai"
+    openai_base_url: str = "https://api.openai.com"
+    anthropic_api_key: SecretStr | None = None
+    openrouter_api_key: SecretStr | None = None
+    llm_answer_model: str | None = None
+    llm_planner_model: str | None = None
     agent_tools_enabled: bool = False
     agent_max_tool_result_bytes: int = 48_000
     agent_max_seconds: int = 25
@@ -271,6 +287,34 @@ class Settings(BaseSettings):
     # Total evidence input for content answers (~16k tokens at the default).
     # Whole relevant chunks are packed by score; per-file brief length is separate.
     evidence_context_chars: int = Field(default=64_000, ge=1024)
+
+    @field_validator("openai_base_url", mode="after")
+    @classmethod
+    def validate_openai_base_url(cls, value: str) -> str:
+        value = value.strip().rstrip("/") or "https://api.openai.com"
+        if not value.startswith(("https://", "http://")):
+            raise ValueError("OPENAI_BASE_URL must start with http:// or https://")
+        return value
+
+    @field_validator("llm_answer_model", "llm_planner_model", mode="after")
+    @classmethod
+    def blank_model_is_unset(cls, value: str | None) -> str | None:
+        return value.strip() or None if value else None
+
+    @model_validator(mode="after")
+    def apply_llm_model_choice(self):
+        """Precedence: explicit AGENT_*_MODEL > LLM_*_MODEL > the provider's defaults (non-OpenAI only)."""
+        explicit = set(self.model_fields_set)
+        defaults = PROVIDER_MODEL_DEFAULTS.get(self.llm_provider, {})
+        answer = self.llm_answer_model or defaults.get("answer")
+        planner = self.llm_planner_model or defaults.get("planner")
+        for field, model in (
+            ("agent_synthesis_model", answer), ("agent_planner_model", planner),
+            ("agent_file_summary_model", planner),
+        ):
+            if model and field not in explicit:
+                object.__setattr__(self, field, model)
+        return self
 
     @property
     def google_sa_pool_project_list(self) -> list[str]:

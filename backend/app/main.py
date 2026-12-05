@@ -52,7 +52,7 @@ from app.identity.gateway import build_auth_gateway
 from app.ingestion.dispatch import CeleryIngestionDispatcher
 from app.ingestion.tasks import create_celery_app
 from app.integrations.google_drive import GoogleDriveOAuthClient, GoogleOAuthUnavailable
-from app.knowledge.questions import OpenAIQuestionProvider
+from app.knowledge.llm_providers.factory import build_question_provider
 from app.organizations.delivery import build_email_delivery, build_invitation_delivery
 
 
@@ -155,11 +155,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.ingestion_dispatcher = CeleryIngestionDispatcher(create_celery_app(runtime_settings))
     app.state.automation_send_task = create_celery_app(runtime_settings).send_task
-    app.state.semantic_provider = OpenAIQuestionProvider(
-        runtime_settings.openai_api_key.get_secret_value() if runtime_settings.openai_api_key else None,
-        evidence_context_chars=runtime_settings.evidence_context_chars,
-        fence_sources_enabled=runtime_settings.source_fencing_enabled,
-    )
+    app.state.semantic_provider = build_question_provider(runtime_settings)
     # The browser UI runs on a separate local port during development. Restrict
     # cross-origin requests to the configured public application origin and keep
     # credentialed session requests explicit.

@@ -212,9 +212,10 @@ class OpenAIQuestionProvider:
 
     def __init__(
         self, api_key: str | None, *, evidence_context_chars: int = MAX_EVIDENCE_CONTEXT_CHARS,
-        fence_sources_enabled: bool = True,
+        fence_sources_enabled: bool = True, base_url: str = "https://api.openai.com",
     ):
         self.api_key = api_key
+        self.base_url = base_url.rstrip("/")
         self.evidence_context_chars = evidence_context_chars
         self.fence_sources_enabled = fence_sources_enabled
 
@@ -602,7 +603,7 @@ class OpenAIQuestionProvider:
         try:
             provider_call_count(increment=True)
             response = httpx.post(
-                f"https://api.openai.com{path}",
+                f"{self.base_url}{path}",
                 headers={"Authorization": f"Bearer {self.api_key}"},
                 json=body,
                 timeout=timeout,
