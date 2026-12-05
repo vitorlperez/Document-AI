@@ -24,6 +24,27 @@ def test_database_url() -> str:
     return database_url
 
 
+@pytest.fixture(autouse=True, scope="session")
+def app_process_baseline() -> None:
+    """Estado de processo que várias suítes herdavam, sem declarar, de um ``import app.main`` de outro teste.
+
+    ``get_settings()`` é cacheado e ``configure_observability()`` instala o handler/nível do logger; os testes de
+    organização/Space e de observabilidade os usam sem preparar nada. Antes só funcionava porque os testes que importam
+    ``app.main`` (que exigem o SDK do extra [cloud]) rodavam antes; sem o SDK eles pulam e o estado não nascia.
+    """
+    from app.core.config import get_settings
+    from app.core.logging import configure_observability
+
+    patch = pytest.MonkeyPatch()
+    try:
+        if "DATABASE_URL" not in os.environ:  # não sobrescreve a URL real das suítes de integração
+            patch.setenv("DATABASE_URL", "postgresql+psycopg://test_user:unused@localhost:5432/test_db")
+        get_settings()
+    finally:
+        patch.undo()
+    configure_observability()
+
+
 @pytest.fixture(autouse=True)
 def no_manual_sync_cooldown(monkeypatch: pytest.MonkeyPatch) -> None:
     """Tests trigger several manual syncs back to back; the cooldown has its own test."""

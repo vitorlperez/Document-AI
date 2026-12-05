@@ -22,6 +22,7 @@ from app.knowledge.questions import (
     QuestionService,
     request_deadline,
 )
+from tests.cloud_sdk_marks import requires_workos
 
 
 class Capture(logging.Handler):
@@ -33,6 +34,7 @@ class Capture(logging.Handler):
         self.events.append(json.loads(JsonFormatter().format(record)))
 
 
+@requires_workos
 def test_request_ids_are_isolated_between_overlapping_requests(monkeypatch) -> None:
     monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://test_user:unused@localhost:5432/test_db")
     main = importlib.import_module("app.main")
@@ -202,6 +204,7 @@ def _middleware_client(monkeypatch, handler_raises: bool):
     return app
 
 
+@requires_workos
 @pytest.mark.parametrize("hostile", ["x" * 500, "bad id\twith spaces", "a/b;c", "<script>"])
 def test_hostile_client_request_id_is_replaced(monkeypatch, hostile) -> None:
     app = _middleware_client(monkeypatch, handler_raises=False)
@@ -217,6 +220,7 @@ def test_hostile_client_request_id_is_replaced(monkeypatch, hostile) -> None:
     assert len(returned) <= 64
 
 
+@requires_workos
 def test_middleware_logs_request_when_handler_raises(monkeypatch) -> None:
     app = _middleware_client(monkeypatch, handler_raises=True)
     capture = Capture()

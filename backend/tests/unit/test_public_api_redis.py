@@ -1,6 +1,8 @@
 from app.core.config import Settings
+from tests.cloud_sdk_marks import requires_workos
 
 
+@requires_workos
 def test_review_4_redis_network_calls_have_bounded_timeouts(monkeypatch):
     url = 'postgresql+psycopg://test_user:not-a-secret@localhost:5432/test_db'
     monkeypatch.setenv('DATABASE_URL', url)

@@ -310,12 +310,14 @@ dependencies = [
     { name = "redis" },
     { name = "resend" },
     { name = "sqlalchemy" },
-    { name = "stripe" },
     { name = "uvicorn", extra = ["standard"] },
-    { name = "workos" },
 ]
 
 [package.optional-dependencies]
+cloud = [
+    { name = "stripe" },
+    { name = "workos" },
+]
 dev = [
     { name = "openapi-spec-validator" },
     { name = "pytest" },
@@ -347,11 +349,11 @@ requires-dist = [
     { name = "resend", specifier = ">=2.44,<3" },
     { name = "ruff", marker = "extra == 'dev'", specifier = "==0.16.7" },
     { name = "sqlalchemy", specifier = ">=2.0,<3" },
-    { name = "stripe", specifier = "==16.0.1" },
+    { name = "stripe", marker = "extra == 'cloud'", specifier = "==16.0.1" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32,<1" },
-    { name = "workos", specifier = ">=10.3,<11" },
+    { name = "workos", marker = "extra == 'cloud'", specifier = ">=10.3,<11" },
 ]
-provides-extras = ["dev"]
+provides-extras = ["cloud", "dev"]
 
 [[package]]
 name = "email-validator"

@@ -26,6 +26,7 @@ from app.integrations.google_drive import (
 )
 from app.integrations.models import OAuthConnectionState
 from app.organizations.models import Membership, MembershipRole
+from tests.cloud_sdk_marks import requires_workos
 
 
 @pytest.fixture(autouse=True)
@@ -190,6 +191,7 @@ def test_complete_encrypts_credentials_marks_state_consumed_and_never_stores_tok
     assert cipher.decrypt(source.encrypted_credentials) == port.credentials
 
 
+@requires_workos
 def test_application_uses_real_google_oauth_client_when_constructed(monkeypatch) -> None:
     monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://test_user:not-a-secret@localhost:5432/test_db")
     main = importlib.import_module("app.main")
