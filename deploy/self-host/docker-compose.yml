@@ -48,6 +48,8 @@ x-backend-environment: &backend_environment
   NOTION_OAUTH_CLIENT_ID: ${NOTION_OAUTH_CLIENT_ID:-}
   NOTION_OAUTH_CLIENT_SECRET: ${NOTION_OAUTH_CLIENT_SECRET:-}
   NOTION_OAUTH_REDIRECT_URI: ${NOTION_OAUTH_REDIRECT_URI:-${PUBLIC_APP_URL}/api/data-sources/notion/oauth/callback}
+  # Licença enterprise (docs/self-host/enterprise.md). Vazia = community.
+  ENTERPRISE_LICENSE: ${ENTERPRISE_LICENSE:-}
   NOTION_TOKEN_ENCRYPTION_KEY: ${NOTION_TOKEN_ENCRYPTION_KEY:-}
   OCR_ENGINE: ${OCR_ENGINE:-none}
   DOCLING_SERVE_URL: ${DOCLING_SERVE_URL:-http://docling:5001}
