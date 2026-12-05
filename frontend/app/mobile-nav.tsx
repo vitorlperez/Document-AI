@@ -4,7 +4,6 @@ import { Check, ChevronDown, FolderOpen, HelpCircle, History, Keyboard, MoreHori
 import { useEffect, useState } from "react";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { ThemeToggle } from "./theme-toggle";
-import { NotificationBell } from "./product/notification-bell";
 import { accountMenuItems, activePrimaryTab, orgMenuSections } from "./product/account-helpers";
 import { orgItemIcons } from "./product/org-menu";
 import { openPalette, openShortcuts, requestTourReplay } from "./product/nav-events";
@@ -112,7 +111,6 @@ export function MobileShellHeader({ company, pathname, more, onOpenMore }: { com
     <PlanLabel company={company} compact />
     <button type="button" className="mobile-header-button" onClick={openPalette} aria-label="Buscar"><Search size={20} aria-hidden="true" /></button>
     {screen === "chat" && <button type="button" data-testid="mobile-history" className="mobile-header-button" onClick={showHistory} aria-label="Conversas"><History size={20} aria-hidden="true" /></button>}
-    <NotificationBell key={company.id} company={company} />
   </header>;
 }
 

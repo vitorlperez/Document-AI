@@ -1,5 +1,5 @@
-/* Automação: geometria e motion locais; paleta compartilhada em surfaces.css. */
-.automation-modal {
+/* Diálogos modais: geometria e motion locais; paleta compartilhada em surfaces.css. */
+.modal-dialog {
   --aq-motion-enter: var(--motion-medium);
   --aq-motion-exit: var(--motion-base);
   --aq-motion-ease-enter: var(--ease-out);
@@ -17,21 +17,21 @@
   border-radius: var(--modal-radius);
   box-shadow: var(--modal-shadow);
 }
-.automation-modal::backdrop {
+.modal-dialog::backdrop {
   background: var(--modal-backdrop);
   backdrop-filter: var(--modal-backdrop-filter);
 }
-.automation-modal-panel { padding: 24px; }
-.automation-modal[data-arquivio-motion-root][open]::backdrop {
+.modal-dialog-panel { padding: 24px; }
+.modal-dialog[data-arquivio-motion-root][open]::backdrop {
   animation-duration: var(--motion-medium);
   animation-timing-function: var(--ease-out);
 }
-.automation-modal[data-arquivio-motion-root][data-closing]::backdrop {
+.modal-dialog[data-arquivio-motion-root][data-closing]::backdrop {
   animation-duration: var(--motion-base);
   animation-timing-function: var(--ease-in);
 }
 @media (max-width: 639px) {
-  dialog.automation-modal.automation-modal[open]:not(.s_) {
+  dialog.modal-dialog.modal-dialog[open]:not(.s_) {
     width: 100%;
     max-width: none;
     height: 100dvh;
@@ -39,19 +39,15 @@
     margin: 0;
     border-radius: 0;
   }
-  .automation-modal-panel {
+  .modal-dialog-panel {
     min-height: 100%;
     padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
   }
 }
 
 /* Confirmação de exclusão: mesmo modal, mais estreito. */
-.automation-modal.automation-modal-confirm { width: min(460px, calc(100% - 48px)); }
+.modal-dialog.modal-dialog-confirm { width: min(460px, calc(100% - 48px)); }
 @media (max-width: 639px) {
-  dialog.automation-modal.automation-modal-confirm.automation-modal-confirm[open]:not(.s_) { width: calc(100% - 32px); height: fit-content; max-height: calc(100dvh - 32px); margin: auto; border-radius: var(--modal-radius); }
-  .automation-modal-confirm .automation-modal-panel { min-height: 0; padding: 20px; }
+  dialog.modal-dialog.modal-dialog-confirm.modal-dialog-confirm[open]:not(.s_) { width: calc(100% - 32px); height: fit-content; max-height: calc(100dvh - 32px); margin: auto; border-radius: var(--modal-radius); }
+  .modal-dialog-confirm .modal-dialog-panel { min-height: 0; padding: 20px; }
 }
-
-/* Remoção animada do card (opacity/transform; duração do token). */
-.automation-card.automation-card-leaving { animation: automation-card-out var(--motion-base) var(--ease-in) forwards; pointer-events: none; }
-@keyframes automation-card-out { to { opacity: 0; transform: translateY(var(--motion-dist-sm)) scale(0.97); } }

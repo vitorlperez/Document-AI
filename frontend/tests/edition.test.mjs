@@ -93,7 +93,7 @@ test("store: sucesso fica em cache; falha NÃO fica presa e a próxima chamada t
 });
 
 test("planDialogCopy sem UI de cobrança: nenhum CTA de plano e texto neutro", () => {
-  for (const code of ["personal_no_members", "seat_limit", "trial_expired", "read_only", "space_limit", "automation_limit", "api_key_limit", "data_source_limit", "active_document_limit", "feature_unavailable", "provider_unavailable", "usage_limit"]) {
+  for (const code of ["personal_no_members", "seat_limit", "trial_expired", "read_only", "space_limit", "api_key_limit", "data_source_limit", "active_document_limit", "feature_unavailable", "provider_unavailable", "usage_limit"]) {
     const copy = planDialogCopy({ code, limit: 3, used: 3 }, { plan: { account_type: "business" }, role: "owner", billing: false });
     assert.equal(copy.cta, "none", code);
     assert.doesNotMatch(`${copy.title} ${copy.message}`, /plano|assin|Assine|empresa/i, code);

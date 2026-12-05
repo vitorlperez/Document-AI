@@ -1,6 +1,6 @@
 "use client";
 
-import { BarChart3, Check, ChevronDown, Clock3, Code2, HardDrive, Users, UsersRound } from "lucide-react";
+import { BarChart3, Check, ChevronDown, Code2, HardDrive, Users, UsersRound } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { type OrgMenuItemKey, orgMenuSections } from "./account-helpers";
 import { type Company, companyPath, roleLabel } from "./types-and-api";
@@ -8,7 +8,7 @@ import { Transition } from "../ui";
 import { AccountTypeBadge } from "./plan-ui";
 import "./shell-motion.css";
 
-export const orgItemIcons: Record<OrgMenuItemKey, typeof Users> = { spaces: Users, automations: Clock3, integrations: HardDrive, team: UsersRound, admin: BarChart3, developer: Code2 };
+export const orgItemIcons: Record<OrgMenuItemKey, typeof Users> = { spaces: Users, integrations: HardDrive, team: UsersRound, admin: BarChart3, developer: Code2 };
 const itemClass = "shell-menu-item flex min-h-11 w-full items-center gap-2.5 rounded-md px-3 text-left text-sm font-medium text-ink hover:bg-sage focus-visible:bg-sage focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary";
 const headingClass = "px-3 pb-1 pt-2 text-[11px] font-bold uppercase tracking-wider text-muted-foreground";
 

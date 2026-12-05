@@ -14,7 +14,7 @@ test("the desktop header paints above the chat slide-over so org/avatar/bell men
 });
 
 test("shell popovers are opaque raised surfaces above the page", () => {
-  for (const file of ["org-menu.tsx", "account-menu.tsx", "notification-bell.tsx"]) {
+  for (const file of ["org-menu.tsx", "account-menu.tsx"]) {
     const source = read(`product/${file}`);
     assert.match(source, /shell-popover absolute [^"]*z-50/, file);
     assert.match(source, /bg-\[var\(--surface-raised\)\]/, file);

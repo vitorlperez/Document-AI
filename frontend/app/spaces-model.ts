@@ -19,9 +19,8 @@ export function scopeSummary(selected: string[], all: SpaceRef[]): string {
 export function canManageMembers(orgRole: "owner" | "admin" | "member", myRole: "member" | "manager" | null) {
   return orgRole !== "member" || myRole === "manager";
 }
-export function impactSentence(name: string, impact: { documents_lost: number; conversations_hidden: number; automations_paused: number }) {
+export function impactSentence(name: string, impact: { documents_lost: number; conversations_hidden: number }) {
   const parts = [`${name} deixará de ver ${plural(impact.documents_lost, "documento", "documentos")}.`];
   if (impact.conversations_hidden) parts.push(`${plural(impact.conversations_hidden, "conversa terá", "conversas terão")} trechos ocultados.`);
-  if (impact.automations_paused) parts.push(`${plural(impact.automations_paused, "automação será", "automações serão")} pausada${impact.automations_paused === 1 ? "" : "s"}.`);
   return parts.join(" ");
 }

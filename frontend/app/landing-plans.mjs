@@ -21,27 +21,27 @@ export const SALES_CTA = "Falar com vendas";
 /** Canal de vendas provisório: o mesmo contato público da página de privacidade. Trocar quando houver canal próprio. */
 export const SALES_HREF = "mailto:contato@arquivio.com.br?subject=Arquivio%20para%20empresas";
 
-/** @type {{ key: PlanKey; kind: AccountKind; name: string; audience: string; monthly: number; annual: number; seatsIncluded: number; seatsMax: number; extraSeatMonthly: number | null; extraSeatAnnual: number | null; limits: { documents: number; questionsPerMonth: number; sources: number; sourcesNote: string; spaces: number; automations: number; apiKeys: number; mcp: boolean; auditDays: number | null; support: string } }[]} */
+/** @type {{ key: PlanKey; kind: AccountKind; name: string; audience: string; monthly: number; annual: number; seatsIncluded: number; seatsMax: number; extraSeatMonthly: number | null; extraSeatAnnual: number | null; limits: { documents: number; questionsPerMonth: number; sources: number; sourcesNote: string; spaces: number; apiKeys: number; mcp: boolean; auditDays: number | null; support: string } }[]} */
 export const PLANS = [
   {
     key: "personal_basic", kind: "pessoal", name: "Básico", audience: "Para organizar seus arquivos",
     monthly: 39, annual: 390, seatsIncluded: 1, seatsMax: 1, extraSeatMonthly: null, extraSeatAnnual: null,
-    limits: { documents: 500, questionsPerMonth: 200, sources: 2, sourcesNote: "Google Drive e envio de arquivos", spaces: 1, automations: 3, apiKeys: 0, mcp: false, auditDays: null, support: "E-mail" },
+    limits: { documents: 500, questionsPerMonth: 200, sources: 2, sourcesNote: "Google Drive e envio de arquivos", spaces: 1, apiKeys: 0, mcp: false, auditDays: null, support: "E-mail" },
   },
   {
     key: "personal_pro", kind: "pessoal", name: "Pro", audience: "Para uso individual intenso",
     monthly: 99, annual: 990, seatsIncluded: 1, seatsMax: 1, extraSeatMonthly: null, extraSeatAnnual: null,
-    limits: { documents: 2000, questionsPerMonth: 600, sources: 5, sourcesNote: "inclui OneDrive e Notion", spaces: 3, automations: 10, apiKeys: 1, mcp: true, auditDays: null, support: "E-mail" },
+    limits: { documents: 2000, questionsPerMonth: 600, sources: 5, sourcesNote: "inclui OneDrive e Notion", spaces: 3, apiKeys: 1, mcp: true, auditDays: null, support: "E-mail" },
   },
   {
     key: "business_team", kind: "empresa", name: "Team", audience: "Para times pequenos",
     monthly: 299, annual: 2990, seatsIncluded: 5, seatsMax: 15, extraSeatMonthly: 49, extraSeatAnnual: 490,
-    limits: { documents: 3000, questionsPerMonth: 1000, sources: 10, sourcesNote: "todas as integrações", spaces: 25, automations: 20, apiKeys: 10, mcp: true, auditDays: 180, support: "E-mail prioritário" },
+    limits: { documents: 3000, questionsPerMonth: 1000, sources: 10, sourcesNote: "todas as integrações", spaces: 25, apiKeys: 10, mcp: true, auditDays: 180, support: "E-mail prioritário" },
   },
   {
     key: "business_scale", kind: "empresa", name: "Scale", audience: "Para times em crescimento",
     monthly: 899, annual: 8990, seatsIncluded: 20, seatsMax: 100, extraSeatMonthly: 39, extraSeatAnnual: 390,
-    limits: { documents: 20000, questionsPerMonth: 5000, sources: 30, sourcesNote: "todas as integrações", spaces: 200, automations: 100, apiKeys: 50, mcp: true, auditDays: 365, support: "Atendimento prioritário" },
+    limits: { documents: 20000, questionsPerMonth: 5000, sources: 30, sourcesNote: "todas as integrações", spaces: 200, apiKeys: 50, mcp: true, auditDays: 365, support: "Atendimento prioritário" },
   },
 ];
 
@@ -84,7 +84,6 @@ export function planFeatureLines(plan) {
     `${formatInt(l.questionsPerMonth)} perguntas por mês${plan.kind === "empresa" ? " (de toda a empresa)" : ""}`,
     `${l.sources} fontes conectadas: ${l.sourcesNote}`,
     l.spaces === 1 ? "1 espaço" : `${formatInt(l.spaces)} espaços`,
-    `${l.automations} automações`,
   ];
   if (l.apiKeys > 0) lines.push(`${l.apiKeys} ${l.apiKeys === 1 ? "chave" : "chaves"} de API${l.mcp ? " e acesso MCP" : ""}`);
   if (l.auditDays) lines.push(`Histórico de auditoria de ${l.auditDays} dias`);

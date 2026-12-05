@@ -5,8 +5,8 @@ export type AccountType = "personal" | "business";
 export type PlanKeyValue = "personal_trial" | "personal_basic" | "personal_pro" | "business_trial" | "business_team" | "business_scale" | "legacy" | "expired" | "community";
 export type EntitlementSource = "comp" | "subscription" | "trial" | "legacy" | "expired" | "community";
 export type Entitlements = {
-  can_have_members: boolean; max_members: number | null; max_spaces: number | null; max_automations: number | null; max_api_keys: number | null;
-  max_data_sources: number | null; mcp_enabled: boolean; public_api_enabled: boolean; webhooks_enabled: boolean; audit_panel_enabled: boolean;
+  can_have_members: boolean; max_members: number | null; max_spaces: number | null; max_api_keys: number | null;
+  max_data_sources: number | null; mcp_enabled: boolean; public_api_enabled: boolean; audit_panel_enabled: boolean;
   sso_enabled: boolean; allowed_providers: string[] | null;
 };
 /** Bloco de plano devolvido por GET /organizations, POST /organizations, GET /me e upgrade/downgrade. Opcional: ausente ⇒ tratado como legado. */
@@ -18,7 +18,7 @@ export const PLAN_ERROR_EVENT = "arquivio:plan-error";
 export const PLAN_CHANGED_EVENT = "arquivio:plan-changed";
 
 /** Códigos que abrem o diálogo único de upgrade. `personal_org_limit`, `billing_not_configured` e `downgrade_blocked` são tratados no próprio formulário. */
-export const PLAN_ERROR_CODES = ["personal_no_members", "seat_limit", "trial_expired", "read_only", "space_limit", "automation_limit", "api_key_limit", "data_source_limit", "active_document_limit", "feature_unavailable", "provider_unavailable", "usage_limit"] as const;
+export const PLAN_ERROR_CODES = ["personal_no_members", "seat_limit", "trial_expired", "read_only", "space_limit", "api_key_limit", "data_source_limit", "active_document_limit", "feature_unavailable", "provider_unavailable", "usage_limit"] as const;
 export type PlanErrorCode = (typeof PLAN_ERROR_CODES)[number];
 export type PlanErrorInfo = { code: PlanErrorCode; status: number; detail: string; limit: number | null; used: number | null; upgradeTo: string | null };
 
@@ -117,7 +117,6 @@ export function planDialogCopy(info: PlanErrorInfo, context: { plan?: PlanBlock 
     case "read_only":
       return { title: "Organização em somente leitura", message: "Não há assinatura ativa, então alterações estão bloqueadas. Regularize o plano para voltar a editar." + ask, usage: null, ...(owner || context.role === "admin" ? { cta: "plans" as const, ctaLabel: "Ver planos" } : { cta: "none" as const, ctaLabel: "" }) };
     case "space_limit": return { title: "Limite de Espaços atingido", message: "O plano atual não permite criar mais Espaços." + ask, usage, ...upgradeCta };
-    case "automation_limit": return { title: "Limite de automações atingido", message: "O plano atual não permite criar mais automações." + ask, usage, ...upgradeCta };
     case "api_key_limit": return { title: "Limite de chaves de API atingido", message: "O plano atual não permite criar mais chaves de API." + ask, usage, ...upgradeCta };
     case "data_source_limit": return { title: "Limite de fontes conectadas atingido", message: "O plano atual não permite conectar mais fontes de dados." + ask, usage, ...upgradeCta };
     case "active_document_limit": return { title: "Limite de documentos ativos atingido", message: "A organização chegou ao teto de documentos indexados do plano." + ask, usage, ...upgradeCta };

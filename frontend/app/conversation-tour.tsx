@@ -11,8 +11,7 @@ const steps = [
   { target: "tools", title: "Escolha onde procurar", description: "Use o seletor de ferramentas para limitar as fontes da pergunta. As menções a arquivos e pastas refinam ainda mais esse escopo." },
   { target: "history", title: "Histórico de conversas", description: "A barra lateral lista suas conversas para retomar, renomear ou apagar. No celular, use o ícone de histórico no topo." },
   { target: "new-conversation", title: "Um novo assunto, uma nova conversa", description: "Nova conversa limpa o contexto do assunto anterior. Use-a quando quiser começar uma consulta independente." },
-  { target: "org", title: "Sua organização", description: "Clique no nome da organização para trocar de organização e abrir Espaços e Automações. Responsáveis e administradores também encontram aqui Integrações, Uso e limites e API e MCP." },
-  { target: "notifications", title: "Notificações e resumo semanal", description: "O sino reúne os avisos do seu espaço e permite gerar o resumo da semana na hora ou recebê-lo por e-mail." },
+  { target: "org", title: "Sua organização", description: "Clique no nome da organização para trocar de organização e abrir Espaços. Responsáveis e administradores também encontram aqui Integrações, Uso e limites e API e MCP." },
   { target: "account", title: "Conta e configurações", description: "No avatar ficam as coisas só suas: Perfil, Tema (claro, escuro ou sistema), Conhecer o app, Atalhos e Sair. No celular, tudo isso está em Mais." },
   { target: "navigation", title: "Navegue pelo seu espaço", description: "Alterne entre Conversa e Biblioteca no topo — ou na barra inferior no celular. Use ⌘K (Ctrl K) para buscar arquivos ou ir direto a qualquer página." },
 ];
