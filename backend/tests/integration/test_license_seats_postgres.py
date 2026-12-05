@@ -29,9 +29,13 @@ def engine(test_database_url: str):
 
 
 def _settings(token: str | None) -> Settings:
-    return Settings(database_url="postgresql+psycopg://u:p@localhost/db", deployment_mode="self_host",
-                    auth_provider="local", bootstrap_admin_email="root@example.test",
-                    enterprise_license=SecretStr(token) if token else None)
+    return Settings(
+        database_url="postgresql+psycopg://u:p@localhost/db",
+        deployment_mode="self_host",
+        auth_provider="local",
+        bootstrap_admin_email="root@example.test",
+        enterprise_license=SecretStr(token) if token else None,
+    )
 
 
 def _seed(session: Session, members: int) -> Organization:
@@ -42,7 +46,11 @@ def _seed(session: Session, members: int) -> Organization:
         user = User(email=f"m{n}@example.test")
         session.add(user)
         session.flush()
-        session.add(Membership(organization_id=org.id, user_id=user.id, role=MembershipRole.MEMBER, is_active=True))
+        session.add(
+            Membership(
+                organization_id=org.id, user_id=user.id, role=MembershipRole.MEMBER, is_active=True
+            )
+        )
     session.flush()
     return org
 
@@ -50,18 +58,28 @@ def _seed(session: Session, members: int) -> Organization:
 def _lock_free(engine) -> bool:
     """Outra conexão consegue pegar o mesmo advisory lock de transação?"""
     with engine.connect() as other:
-        return bool(other.scalar(text("select pg_try_advisory_xact_lock(:k)"), {"k": _SEAT_LOCK_KEY}))
+        return bool(
+            other.scalar(text("select pg_try_advisory_xact_lock(:k)"), {"k": _SEAT_LOCK_KEY})
+        )
 
 
-def test_enterprise_invite_takes_the_instance_advisory_lock_and_enforces_the_cap(engine, license_key):
+def test_enterprise_invite_takes_the_instance_advisory_lock_and_enforces_the_cap(
+    engine, license_key
+):
     with Session(engine) as session:
         org = _seed(session, 2)
         entitlements_for(session, org.id, _settings(sign_token(license_key, max_active_users=2)))
         assert _lock_free(engine)
         with pytest.raises(EntitlementError) as error:
             require_can_invite(session, org.id, except_email="new@example.test")
-        assert (error.value.code, error.value.limit, error.value.used) == ("license_seat_limit", 2, 2)
-        assert not _lock_free(engine)  # o lock fica preso até o fim da transação (serializa convites/aceites)
+        assert (error.value.code, error.value.limit, error.value.used) == (
+            "license_seat_limit",
+            2,
+            2,
+        )
+        assert not _lock_free(
+            engine
+        )  # o lock fica preso até o fim da transação (serializa convites/aceites)
         session.rollback()
     assert _lock_free(engine)
 
