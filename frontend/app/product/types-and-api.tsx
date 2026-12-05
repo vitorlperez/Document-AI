@@ -57,17 +57,18 @@ export class ApiError extends Error {
   constructor(public readonly status: number, message: string, public readonly body: Record<string, unknown> | null = null, public readonly plan: PlanErrorInfo | null = null) { super(message); }
   get code(): string | null { return typeof this.body?.code === "string" ? this.body.code : null; }
 }
+/** O erro de uma resposta recusada pela API; abre o diálogo de upgrade quando é um erro de plano. */
+export function apiError(response: { status: number }, body: unknown): ApiError {
+  const record = typeof body === "object" && body !== null && !Array.isArray(body) ? body as Record<string, unknown> : null;
+  const plan = planErrorFromResponse(response.status, body);
+  // Um único diálogo de upgrade para todo erro de plano (402/403/429 com code): a tela só precisa deixar o erro propagar.
+  if (plan && typeof window !== "undefined") window.dispatchEvent(new CustomEvent<PlanErrorInfo>(PLAN_ERROR_EVENT, { detail: plan }));
+  return new ApiError(response.status, errorDetail(body), record, plan);
+}
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, { credentials: "include", headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) }, ...init });
   if (response.status === 204) return undefined as T;
-  if (!response.ok) {
-    const body: unknown = await response.json().catch(() => null);
-    const record = typeof body === "object" && body !== null && !Array.isArray(body) ? body as Record<string, unknown> : null;
-    const plan = planErrorFromResponse(response.status, body);
-    // Um único diálogo de upgrade para todo erro de plano (402/403/429 com code): a tela só precisa deixar o erro propagar.
-    if (plan && typeof window !== "undefined") window.dispatchEvent(new CustomEvent<PlanErrorInfo>(PLAN_ERROR_EVENT, { detail: plan }));
-    throw new ApiError(response.status, errorDetail(body), record, plan);
-  }
+  if (!response.ok) throw apiError(response, await response.json().catch(() => null));
   return response.json() as Promise<T>;
 }
 // ── Edição (GET /meta/edition, rota pública fora de /v1) ──────────────────────

@@ -315,6 +315,52 @@ class AgentRequest:
     space_ids: tuple[UUID, ...] | None = None
 
 
+# User-visible progress of one answer, in order. A phase never goes back: fallbacks that retrieve or
+# synthesize again stay on the furthest phase already shown.
+PHASES = ("understanding", "searching", "reading", "writing")
+PhaseCallback = Callable[[str, dict], None]
+
+
+class _PhaseEmitter:
+    """Reports phases to the caller's callback; a failing callback never affects the answer."""
+
+    def __init__(self, on_phase: PhaseCallback | None = None):
+        self.on_phase, self.rank = on_phase, -1
+
+    def __call__(self, phase: str, **data: int) -> None:
+        rank = PHASES.index(phase)
+        if self.on_phase is None or rank <= self.rank:
+            return
+        self.rank = rank
+        try:
+            self.on_phase(phase, data)
+        except Exception:
+            logger.warning("agent phase callback failed", exc_info=True)
+
+    def writing_from(self, passages: int) -> None:
+        if passages:
+            self("reading", passages=passages)
+        self("writing")
+
+
+class _PhaseProvider:
+    """The same provider, announcing the model calls that happen inside the retrieval tools."""
+
+    def __init__(self, provider: SemanticProvider, emit: _PhaseEmitter):
+        self._provider, self._emit = provider, emit
+
+    def __getattr__(self, name: str):
+        return getattr(self._provider, name)
+
+    def answer(self, *, question: str, evidence: list[Evidence]):
+        self._emit.writing_from(len(evidence))
+        return self._provider.answer(question=question, evidence=evidence)
+
+    def summarize_documents(self, *, question: str, evidence: list[Evidence]):
+        self._emit.writing_from(len(evidence))
+        return self._provider.summarize_documents(question=question, evidence=evidence)
+
+
 class AgentService:
     """The single document-agent flow, in four stages with narrow interfaces:
 
@@ -336,6 +382,7 @@ class AgentService:
         self.models = models or FlowModels()
         self.file_summaries = file_summaries or FileSummaries()
         self.tools = LibraryToolExecutor(session, provider)
+        self._emit = _PhaseEmitter()
 
     def ask(
         self,
@@ -347,7 +394,11 @@ class AgentService:
         mentions: list[tuple[str, UUID]],
         history: list[ConversationMessage],
         space_ids: Collection[UUID] | None = None,
+        on_phase: PhaseCallback | None = None,
     ) -> tuple[QuestionResult, list[dict[str, object]], list[dict[str, str]]]:
+        self._emit = _PhaseEmitter(on_phase)
+        # Only the tools' provider is wrapped: their model calls are where "reading" and "writing" happen.
+        self.tools.provider = self.provider if on_phase is None else _PhaseProvider(self.provider, self._emit)
         # Every library/retrieval call below resolves access under this request's Space filter.
         with narrowed_to_spaces(space_ids):
             result, tool_results, references = self._ask(scope, user_id, question, providers, mentions, history, space_ids)
@@ -357,6 +408,7 @@ class AgentService:
         self, scope, user_id, question, providers, mentions, history, space_ids,
     ) -> tuple[QuestionResult, list[dict[str, object]], list[dict[str, str]]]:
         deadline = time.monotonic() + self.limits.max_seconds
+        self._emit("understanding")
         request = AgentRequest(
             scope, user_id, question, providers, list(mentions),
             tuple(space_ids) if space_ids is not None else None,
@@ -564,6 +616,9 @@ class AgentService:
             unindexed_listed=len(targets) - len(reachable),
         )
         targets = reachable
+        # A count only when it is exact: a folder or the whole library holds an unknown number of files.
+        only_files = bool(targets) and all(kind == "file" for kind, _ in targets)
+        self._emit("searching", **({"files": len(targets)} if only_files else {}))
         # A message that leans on the conversation has nothing left to lean on when its files are
         # unreadable, or when the answer it refers to was excluded: no widening to the whole library.
         refers_to_history = decision.target in {"previous_ordinals", "previous_answer_files"} or (
@@ -1042,6 +1097,7 @@ class AgentService:
         catalog = _synthesis_catalog(run.results)
         if not sources and not catalog:
             return None
+        self._emit.writing_from(len(sources))
         try:
             with _observed_phase("synthesis", deadline):
                 generated = adapter.synthesize_answer(

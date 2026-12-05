@@ -879,3 +879,56 @@ def test_parse_intent_accepts_the_deliverable_intents_and_keeps_their_standalone
         )
         assert decision.intent == name and decision.tool == "retrieve_evidence"
         assert decision.standalone_query == "prazos do cliente X"
+
+
+# Progress phases -----------------------------------------------------------
+
+
+def _ask_phases(session, provider, scope, user, mentions, on_phase):
+    return AgentService(session, provider, AgentLimits()).ask(
+        scope=scope, user_id=user.id, question="O que sabemos sobre o Alex?", providers=["google_drive"],
+        mentions=mentions, history=[], on_phase=on_phase,
+    )
+
+
+def _content_provider():
+    return IntentProvider(
+        intent=_intent("ask_content", target="mentioned", tool="retrieve_evidence"),
+        vectors={"O que sabemos sobre o Alex?": [0.0, 1.0]},
+    )
+
+
+def test_phases_are_reported_in_order_with_exact_counts(semantic_session: Session) -> None:  # noqa: F811
+    scope, user, node, _document = _profile_library(semantic_session)
+    seen: list[tuple[str, dict]] = []
+    _ask_phases(semantic_session, _content_provider(), scope, user, [("file", node.id)],
+                lambda phase, data: seen.append((phase, data)))
+    assert [phase for phase, _ in seen] == ["understanding", "searching", "reading", "writing"]
+    assert seen[1][1] == {"files": 1}
+    assert seen[2][1]["passages"] >= 1
+
+
+def test_folder_selection_has_no_file_count_and_synthesis_reports_writing(semantic_session: Session) -> None:  # noqa: F811
+    scope, user, folder, _document = _folder_with_files(semantic_session)
+    seen: list[tuple[str, dict]] = []
+    AgentService(semantic_session, IntentProvider(), AgentLimits()).ask(
+        scope=scope, user_id=user.id, question=QUESTION, providers=["google_drive"],
+        mentions=[("folder", folder.id)], history=[], on_phase=lambda phase, data: seen.append((phase, data)),
+    )
+    assert seen[1] == ("searching", {})
+    assert seen[-1][0] == "writing"
+
+
+def test_phase_callback_changes_nothing_and_its_failure_is_swallowed(semantic_session: Session) -> None:  # noqa: F811
+    scope, user, node, _document = _profile_library(semantic_session)
+    mentions = [("file", node.id)]
+    calls: list[str] = []
+
+    def broken(phase, data):
+        calls.append(phase)
+        raise RuntimeError("ui is gone")
+
+    silent = _ask_phases(semantic_session, _content_provider(), scope, user, mentions, None)
+    noisy = _ask_phases(semantic_session, _content_provider(), scope, user, mentions, broken)
+    assert noisy == silent
+    assert calls == ["understanding", "searching", "reading", "writing"]
