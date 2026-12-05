@@ -4,9 +4,10 @@ Nunca levanta: sem ``ee``, sem licença ou com licença inválida a instância �
 O token cru nunca é logado.
 """
 
+import hashlib
 import logging
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 
 logger = logging.getLogger("document_intelligence.edition")
 
@@ -56,3 +57,25 @@ def load_edition(token: object, *, now: date | datetime | None = None) -> Editio
         return EditionInfo("enterprise", status.claims, status.state)
     logger.warning("enterprise license rejected (%s); running as community", status.state)
     return EditionInfo("community", None, status.state, status.error or status.state)
+
+
+_CACHE: dict[tuple[str, date], EditionInfo] = {}
+
+
+def current_edition(settings: object, *, now: date | datetime | None = None) -> EditionInfo:
+    """Edição efetiva de ``settings``: só ``self_host`` com licença válida/em carência é enterprise (cloud ignora a
+    licença). Cache por (hash do token, dia): a verificação é offline mas roda a cada resolução de plano."""
+    if getattr(settings, "deployment_mode", "cloud") != "self_host":
+        return COMMUNITY
+    secret = getattr(settings, "enterprise_license", None)
+    token = secret.get_secret_value() if hasattr(secret, "get_secret_value") else secret
+    if not isinstance(token, str) or not token.strip():
+        return COMMUNITY
+    today = now.date() if isinstance(now, datetime) else (now or datetime.now(UTC).date())
+    key = (hashlib.sha256(token.encode()).hexdigest(), today)
+    cached = _CACHE.get(key)
+    if cached is None:
+        if len(_CACHE) > 16:
+            _CACHE.clear()
+        cached = _CACHE[key] = load_edition(token, now=today)
+    return cached

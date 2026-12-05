@@ -42,6 +42,7 @@ from app.api.usage import router as usage_router
 from app.billing.provider import build_provider
 from app.core.config import Settings, get_settings
 from app.core.database import build_engine, build_session_factory
+from app.core.edition import current_edition
 from app.core.logging import configure_observability, provider_call_count, request_context
 from app.entitlements.errors import EntitlementError
 from app.identity.gateway import build_auth_gateway
@@ -137,6 +138,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.billing_provider = build_provider(runtime_settings.billing_provider, runtime_settings)
     app.state.auth_verification_secret = secrets.token_urlsafe(32)
     app.state.settings = runtime_settings
+    app.state.edition = current_edition(runtime_settings)
+    logging.getLogger("document_intelligence.edition").info(
+        "edition=%s license_state=%s", app.state.edition.mode, app.state.edition.license_state)
     app.state.rate_limiter = RedisRateLimiter(redis.Redis.from_url(runtime_settings.redis_url, socket_timeout=1, socket_connect_timeout=1))
     app.state.auth_gateway = build_auth_gateway(
         runtime_settings,

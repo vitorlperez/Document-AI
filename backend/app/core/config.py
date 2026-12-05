@@ -159,6 +159,9 @@ class Settings(BaseSettings):
     # build_auth_gateway (create_app) requires >= 32 bytes when AUTH_PROVIDER=local, in any DEPLOYMENT_MODE. Worker, Beat
     # and MCP load Settings (self-host included) without it, like the WorkOS keys.
     secret_key: SecretStr | None = None
+    # Licença enterprise (ee/license, T11): token ARQV1 assinado. Só vale em self_host e só é verificada no boot da API
+    # e na resolução de plano; sem validador, para Worker/Beat/MCP/alembic carregarem Settings sem ela.
+    enterprise_license: SecretStr | None = None
 
     @model_validator(mode="after")
     def validate_edition(self):
