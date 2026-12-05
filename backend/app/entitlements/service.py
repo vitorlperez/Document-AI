@@ -29,6 +29,7 @@ from app.entitlements.resolver import (
     invalidate,
     project,
 )
+from app.identity.models import User
 from app.integrations.models import DataSource
 from app.organizations.models import Membership, MembershipInvitation, MembershipRole, Organization
 from app.spaces.models import Space
@@ -69,8 +70,52 @@ def pending_invitation_count(session: Session, organization_id: UUID, *, except_
     return session.scalar(statement) or 0
 
 
+# Chave do advisory lock de transação que serializa o teto de usuários da instância (T11); constante no processo.
+_SEAT_LOCK_KEY = 0x41525153  # "ARQS"
+
+
+def active_user_count(session: Session) -> int:
+    """Usuários distintos com Membership ativa em QUALQUER organização (o teto da licença é da instância)."""
+    return session.scalar(select(func.count(Membership.user_id.distinct())).where(Membership.is_active.is_(True))) or 0
+
+
+def _is_active_anywhere(session: Session, *, user_id: UUID | None = None, email: str | None = None) -> bool:
+    statement = select(Membership.id).where(Membership.is_active.is_(True))
+    if user_id is not None:
+        statement = statement.where(Membership.user_id == user_id)
+    else:
+        statement = statement.join(User, User.id == Membership.user_id).where(func.lower(User.email) == (email or "").lower())
+    return session.scalar(statement.limit(1)) is not None
+
+
+def _pending_emails_instance_wide(session: Session, *, except_email: str | None) -> int:
+    """E-mails distintos com convite pendente em qualquer organização, sem quem já é usuário ativo (não pede assento novo)."""
+    active_emails = select(func.lower(User.email)).join(Membership, Membership.user_id == User.id).where(
+        Membership.is_active.is_(True))
+    statement = select(func.count(MembershipInvitation.email.distinct())).where(
+        MembershipInvitation.accepted_at.is_(None), MembershipInvitation.revoked_at.is_(None),
+        MembershipInvitation.expires_at > datetime.now(UTC), func.lower(MembershipInvitation.email).not_in(active_emails))
+    if except_email is not None:
+        statement = statement.where(MembershipInvitation.email != except_email)
+    return session.scalar(statement) or 0
+
+
+def _lock_instance_seats(session: Session) -> None:
+    """Postgres: serializa convites/aceites concorrentes entre organizações até o fim da transação. SQLite (testes): no-op."""
+    if session.get_bind().dialect.name == "postgresql":
+        session.execute(select(func.pg_advisory_xact_lock(_SEAT_LOCK_KEY)))
+
+
+def _check_license_seats(ent: Entitlements, used: int) -> None:
+    if ent.max_active_users is not None and used >= ent.max_active_users:
+        raise EntitlementError(
+            "license_seat_limit", "the license's active-user limit for this instance is reached",
+            limit=ent.max_active_users, used=used)
+
+
 def require_can_invite(session: Session, organization_id: UUID, *, except_email: str | None = None) -> Entitlements:
-    """Invitation guard: writable, members allowed, and ``active members + pending invitations`` below the seat cap."""
+    """Invitation guard: writable, members allowed, and ``active members + pending invitations`` below the seat cap.
+    With an enterprise license the cap is instance-wide (distinct active users + distinct pending e-mails)."""
     _lock_if_present(session, organization_id)
     ent = entitlements_for(session, organization_id)
     require_writable(ent)
@@ -78,16 +123,25 @@ def require_can_invite(session: Session, organization_id: UUID, *, except_email:
     used = active_member_count(session, organization_id) + pending_invitation_count(
         session, organization_id, except_email=except_email)
     _check_seats(ent, used)
+    if ent.max_active_users is not None and not (
+            except_email and _is_active_anywhere(session, email=except_email)):  # quem já é ativo não pede assento
+        _lock_instance_seats(session)
+        _check_license_seats(
+            ent, active_user_count(session) + _pending_emails_instance_wide(session, except_email=except_email))
     return ent
 
 
-def require_seat_available(session: Session, organization_id: UUID) -> Entitlements:
-    """Accept/add guard: only people who are already members count (the invitation being accepted is not one)."""
+def require_seat_available(session: Session, organization_id: UUID, *, user_id: UUID | None = None) -> Entitlements:
+    """Accept/add guard: only people who are already members count (the invitation being accepted is not one).
+    ``user_id``: quem entra; com licença, quem já é ativo em outra org não consome assento da instância."""
     _lock_if_present(session, organization_id)
     ent = entitlements_for(session, organization_id)
     require_writable(ent)
     _require_members_allowed(ent)
     _check_seats(ent, active_member_count(session, organization_id))
+    if ent.max_active_users is not None and not (user_id is not None and _is_active_anywhere(session, user_id=user_id)):
+        _lock_instance_seats(session)
+        _check_license_seats(ent, active_user_count(session))
     return ent
 
 
