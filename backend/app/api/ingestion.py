@@ -4,6 +4,7 @@ import json
 import logging
 import queue
 import threading
+import time
 from collections.abc import Iterator
 from contextvars import copy_context
 from datetime import UTC, datetime
@@ -20,6 +21,7 @@ from starlette.datastructures import State
 
 from app.api.auth import current_user, database_session
 from app.audit_usage.service import UsageLimitExceeded
+from app.core.logging import current_request_id, provider_call_count
 from app.core.scoping import OrganizationScope
 from app.entitlements.errors import EntitlementError
 from app.identity.models import User
@@ -57,6 +59,9 @@ logger = logging.getLogger("document_intelligence.questions")
 router = APIRouter(tags=["ingestion"])
 # Comment lines keep an idle stream open through proxies while the model is working.
 SSE_PING_SECONDS = 10.0
+# Each stream runs in its own thread with its own session; stay below the engine pool (5 + 5 overflow).
+MAX_CONCURRENT_STREAMS = 8
+_stream_slots = threading.BoundedSemaphore(MAX_CONCURRENT_STREAMS)
 DOCUMENTS_PAGE_SIZE_MAX = 500
 
 
@@ -346,28 +351,53 @@ def stream_organization_question(
 
     events: queue.Queue[tuple[str, dict[str, object]]] = queue.Queue()
     state = request.app.state
+    slots = _stream_slots
+    if not slots.acquire(blocking=False):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="too many questions in progress"
+        )
+    opened_at = time.perf_counter()
 
     def work() -> None:
+        outcome = 500
+        final: tuple[str, dict[str, object]] = ("error", {"status": 500, "detail": "Internal Server Error"})
         try:
             with state.session_factory() as own_session:  # closing rolls back whatever was not committed
                 response = _answer_question(
                     own_session, state, organization_id, user_id, payload,
                     on_phase=lambda phase, data: events.put(("phase", {"phase": phase, **data})),
                 )
-            events.put(("answer", jsonable_encoder(response)))
+            final, outcome = ("answer", jsonable_encoder(response)), 200
         except HTTPException as error:
-            events.put(("error", {"status": error.status_code, "detail": error.detail}))
+            final, outcome = ("error", {"status": error.status_code, "detail": error.detail}), error.status_code
         except EntitlementError as error:
             blockers = getattr(error, "blockers", None)
-            events.put(("error", {
+            final, outcome = ("error", {
                 "status": error.status_code, **error.body(), **({"blockers": blockers} if blockers else {}),
-            }))
+            }), error.status_code
         except Exception:
             logger.exception("question stream failed")
-            events.put(("error", {"status": 500, "detail": "Internal Server Error"}))
+        finally:
+            # request_complete was logged when the stream opened; this is where the question actually ends.
+            slots.release()
+            logger.info(
+                "question stream complete",
+                extra={
+                    "event": "question_stream_complete",
+                    "request_id": current_request_id(),
+                    "status": outcome,
+                    "elapsed_ms": round((time.perf_counter() - opened_at) * 1000, 2),
+                    "provider_call_count": provider_call_count(),
+                },
+            )
+            events.put(final)
 
     # copy_context keeps the request id and tracing of this request in the worker's logs.
-    threading.Thread(target=copy_context().run, args=(work,), name="question-stream").start()
+    try:
+        threading.Thread(target=copy_context().run, args=(work,), name="question-stream").start()
+    except RuntimeError:
+        slots.release()
+        raise
     return StreamingResponse(
         _server_sent_events(events), media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
