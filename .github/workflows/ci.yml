@@ -44,13 +44,25 @@ jobs:
         run: uv lock --check
       - name: Install backend dependencies
         working-directory: backend
-        run: uv sync --frozen --extra dev
+        run: uv sync --frozen --extra dev --extra cloud
       - name: Lint backend
         working-directory: backend
         run: uv run --frozen ruff check .
       - name: Run backend tests
         working-directory: backend
         run: uv run --frozen pytest -q tests/unit tests/api
+      - name: Core without cloud SDKs (import + unit tests)
+        working-directory: backend
+        env:
+          UV_PROJECT_ENVIRONMENT: .venv-core
+        run: |
+          uv sync --frozen --extra dev
+          if uv run --frozen python -c "import workos" 2>/dev/null; then
+            echo "workos presente no venv do núcleo" >&2; exit 1
+          fi
+          DEPLOYMENT_MODE=self_host AUTH_PROVIDER=local BILLING_PROVIDER=none \
+            uv run --frozen python -c "import app.main"
+          uv run --frozen pytest -q tests/unit
       - name: Check public OpenAPI contract
         working-directory: backend
         run: uv run --frozen python scripts/export_openapi.py --check
