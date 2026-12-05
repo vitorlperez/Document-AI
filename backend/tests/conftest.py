@@ -37,7 +37,8 @@ def app_process_baseline() -> None:
 
     patch = pytest.MonkeyPatch()
     try:
-        patch.setenv("DATABASE_URL", "postgresql+psycopg://test_user:unused@localhost:5432/test_db")
+        if "DATABASE_URL" not in os.environ:  # não sobrescreve a URL real das suítes de integração
+            patch.setenv("DATABASE_URL", "postgresql+psycopg://test_user:unused@localhost:5432/test_db")
         get_settings()
     finally:
         patch.undo()
