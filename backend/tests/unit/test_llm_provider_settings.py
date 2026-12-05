@@ -15,6 +15,11 @@ DB = "postgresql+psycopg://u:p@localhost/db"
 SECRET = "sk-super-secret-value-123"
 
 
+@pytest.fixture(autouse=True)
+def _isolate_openai_base_url(monkeypatch):
+    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
+
+
 def make(monkeypatch, **values) -> Settings:
     for name in ("LLM_PROVIDER", "AGENT_SYNTHESIS_MODEL", "AGENT_PLANNER_MODEL", "AGENT_FILE_SUMMARY_MODEL"):
         monkeypatch.delenv(name, raising=False)

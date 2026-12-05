@@ -25,6 +25,11 @@ from app.knowledge.openai_provider import (
 )
 
 KEY = "sk-secret-provider-key-0123"
+
+
+@pytest.fixture(autouse=True)
+def _isolate_openai_base_url(monkeypatch):
+    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
 OPENAI_KEY = "sk-openai-embeddings-key"
 FILES = [{"name": "Contrato.pdf", "chunks": ["Prazo de 12 meses."]}, {"name": "Notas.txt", "chunks": ["Reunião."]}]
 REPLIES = {
