@@ -1,0 +1,197 @@
+[
+ {
+  "key": "rel-fin",
+  "name": "Relatório financeiro 2025.pdf",
+  "text": "O relatório financeiro do exercício apresenta receita líquida, despesas operacionais e o resultado do período."
+ },
+ {
+  "key": "ata-cons",
+  "name": "Ata do conselho.pdf",
+  "text": "Ata da reunião do conselho de administração com deliberações sobre dividendos e a nomeação de diretores."
+ },
+ {
+  "key": "contrato-aluguel",
+  "name": "Contrato de locação.pdf",
+  "text": "Contrato de locação comercial com cláusula de reajuste anual pelo índice IGPM e garantia de fiança."
+ },
+ {
+  "key": "contrato-servico",
+  "name": "Contrato de prestação de serviços.pdf",
+  "text": "Contrato de prestação de serviços de consultoria. A multa por atraso na entrega corresponde a dois por cento do valor mensal."
+ },
+ {
+  "key": "politica-ferias",
+  "name": "Política de férias.pdf",
+  "text": "Política de férias: cada colaborador tem direito a trinta dias de descanso remunerado após doze meses de trabalho."
+ },
+ {
+  "key": "manual-onboarding",
+  "name": "Manual de integração.pdf",
+  "text": "Manual de integração de novos colaboradores: crachá, acesso aos sistemas e treinamento obrigatório na primeira semana."
+ },
+ {
+  "key": "proposta-comercial",
+  "name": "Proposta comercial Alfa.pdf",
+  "text": "Proposta comercial para o cliente Alfa com escopo, cronograma de entregas e investimento total de oitenta mil reais."
+ },
+ {
+  "key": "nota-fiscal",
+  "name": "Nota fiscal 4821.pdf",
+  "text": "Nota fiscal eletrônica número 4821 emitida em novembro, valor de mil e duzentos reais, imposto retido na fonte."
+ },
+ {
+  "key": "plano-negocios",
+  "name": "Plano de negócios.pdf",
+  "text": "Plano de negócios para expansão regional: mercado-alvo, projeção de crescimento e necessidade de capital de giro."
+ },
+ {
+  "key": "ata-assembleia",
+  "name": "Ata de assembleia.pdf",
+  "text": "Ata de assembleia geral ordinária: aprovação das contas, eleição do conselho fiscal e distribuição de lucros."
+ },
+ {
+  "key": "politica-privacidade",
+  "name": "Política de privacidade.pdf",
+  "text": "Política de privacidade e proteção de dados pessoais: bases legais, direitos do titular e prazo de retenção das informações."
+ },
+ {
+  "key": "seguranca-info",
+  "name": "Norma de segurança da informação.pdf",
+  "text": "Norma de segurança da informação: senhas fortes, autenticação em dois fatores e bloqueio de dispositivos perdidos."
+ },
+ {
+  "key": "orcamento-marketing",
+  "name": "Orçamento de marketing.pdf",
+  "text": "Orçamento de marketing do próximo semestre: mídia paga, eventos, produção de conteúdo e agência parceira."
+ },
+ {
+  "key": "relatorio-vendas",
+  "name": "Vendas por região.pdf",
+  "text": "Vendas por região no trimestre: o sul cresceu doze por cento enquanto o nordeste ficou estável."
+ },
+ {
+  "key": "termo-confidencialidade",
+  "name": "Acordo de confidencialidade.pdf",
+  "text": "Acordo de confidencialidade entre as partes, vigência de cinco anos e proibição de divulgar segredos comerciais."
+ },
+ {
+  "key": "rescisao",
+  "name": "Termo de rescisão.pdf",
+  "text": "Termo de rescisão contratual: pagamento de saldo de salário, aviso prévio indenizado e liberação do fundo de garantia."
+ },
+ {
+  "key": "edital-licitacao",
+  "name": "Edital de licitação.pdf",
+  "text": "Edital de licitação para fornecimento de equipamentos de informática, habilitação técnica e critério de menor preço."
+ },
+ {
+  "key": "pauta-reuniao",
+  "name": "Pauta semanal.pdf",
+  "text": "Pauta da reunião semanal da equipe de produto: priorização do backlog, bloqueios e próximos lançamentos."
+ },
+ {
+  "key": "faq-suporte",
+  "name": "Perguntas frequentes.pdf",
+  "text": "Perguntas frequentes do suporte: redefinir senha, atualizar cadastro e solicitar segunda via de boleto."
+ },
+ {
+  "key": "boleto-cobranca",
+  "name": "Régua de cobrança.pdf",
+  "text": "Régua de cobrança: lembrete antes do vencimento, aviso no dia e negociação após quinze dias de inadimplência."
+ },
+ {
+  "key": "curriculo",
+  "name": "Currículo sintético.pdf",
+  "text": "Currículo de Maria Exemplo: engenheira de software com experiência em Python, bancos de dados e liderança técnica."
+ },
+ {
+  "key": "vaga-analista",
+  "name": "Descrição da vaga.pdf",
+  "text": "Vaga de analista de dados: requisitos de SQL, visualização e comunicação com áreas de negócio."
+ },
+ {
+  "key": "auditoria-interna",
+  "name": "Auditoria interna.pdf",
+  "text": "Relatório de auditoria interna: achados de controle, recomendações e prazos de regularização."
+ },
+ {
+  "key": "acordo-sla",
+  "name": "Acordo de nível de serviço.pdf",
+  "text": "Acordo de nível de serviço: disponibilidade mensal de 99,9 por cento e crédito proporcional em caso de indisponibilidade."
+ },
+ {
+  "key": "manual-caixa",
+  "name": "Procedimento de caixa.pdf",
+  "text": "Procedimento de fechamento de caixa: conferência de valores, sangria e depósito bancário diário."
+ },
+ {
+  "key": "projeto-obra",
+  "name": "Projeto da obra.pdf",
+  "text": "Memorial descritivo da obra: fundação, estrutura de concreto armado e cronograma físico-financeiro."
+ },
+ {
+  "key": "laudo-vistoria",
+  "name": "Laudo de vistoria.pdf",
+  "text": "Laudo de vistoria do imóvel: infiltração na parede, rachaduras leves e instalação elétrica irregular."
+ },
+ {
+  "key": "pesquisa-clima",
+  "name": "Pesquisa de clima.pdf",
+  "text": "Pesquisa de clima organizacional: satisfação, reconhecimento e oportunidades de carreira apontadas pelos funcionários."
+ },
+ {
+  "key": "plano-saude",
+  "name": "Plano de saúde.pdf",
+  "text": "Condições do plano de saúde empresarial: coparticipação, rede credenciada e carência para procedimentos."
+ },
+ {
+  "key": "viagem-reembolso",
+  "name": "Política de viagens.pdf",
+  "text": "Política de viagens corporativas: passagem aérea na classe econômica, diária de hotel e reembolso de despesas com recibo."
+ },
+ {
+  "key": "ata-comite",
+  "name": "Ata do comitê de riscos.pdf",
+  "text": "Ata do comitê de riscos: exposição cambial, limite de crédito e plano de contingência."
+ },
+ {
+  "key": "procuracao",
+  "name": "Procuração.pdf",
+  "text": "Procuração para representação perante órgãos públicos, com poderes específicos e prazo de validade de um ano."
+ },
+ {
+  "key": "estatuto",
+  "name": "Estatuto social.pdf",
+  "text": "Estatuto social da associação: finalidades, órgãos de administração e hipóteses de dissolução."
+ },
+ {
+  "key": "cardapio",
+  "name": "Cardápio do refeitório.pdf",
+  "text": "Cardápio do refeitório da semana: arroz, feijão, frango grelhado, salada e fruta da estação."
+ },
+ {
+  "key": "treinamento-lgpd",
+  "name": "Treinamento de conformidade.pdf",
+  "text": "Treinamento de conformidade para equipes: canal de denúncia, conflito de interesses e brindes."
+ },
+ {
+  "key": "inventario",
+  "name": "Inventário de ativos.pdf",
+  "text": "Inventário de ativos de tecnologia: notebooks, monitores, licenças de software e data de aquisição."
+ },
+ {
+  "key": "calendario",
+  "name": "Calendário de feriados.pdf",
+  "text": "Calendário de feriados e pontes do ano, com recesso de fim de ano e expediente reduzido."
+ },
+ {
+  "key": "ata-diretoria",
+  "name": "Ata da diretoria.pdf",
+  "text": "Ata da diretoria executiva: aprovação do orçamento anual e revisão das metas por área."
+ },
+ {
+  "key": "garantia",
+  "name": "Termo de garantia.pdf",
+  "text": "Termo de garantia do equipamento: doze meses contra defeitos de fabricação, exceto mau uso."
+ }
+]

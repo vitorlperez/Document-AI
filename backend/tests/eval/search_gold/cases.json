@@ -1,0 +1,244 @@
+[
+ {
+  "id": "a1",
+  "query": "relatorio",
+  "expected": [
+   "rel-fin",
+   "auditoria-interna"
+  ],
+  "tag": "accent"
+ },
+ {
+  "id": "a2",
+  "query": "integracao",
+  "expected": [
+   "manual-onboarding"
+  ],
+  "tag": "accent"
+ },
+ {
+  "id": "a3",
+  "query": "licitacao",
+  "expected": [
+   "edital-licitacao"
+  ],
+  "tag": "accent"
+ },
+ {
+  "id": "a4",
+  "query": "orcamento",
+  "expected": [
+   "orcamento-marketing",
+   "ata-diretoria"
+  ],
+  "tag": "accent"
+ },
+ {
+  "id": "a5",
+  "query": "procuracao",
+  "expected": [
+   "procuracao"
+  ],
+  "tag": "accent"
+ },
+ {
+  "id": "a6",
+  "query": "locacao",
+  "expected": [
+   "contrato-aluguel"
+  ],
+  "tag": "accent"
+ },
+ {
+  "id": "a7",
+  "query": "rescisao",
+  "expected": [
+   "rescisao"
+  ],
+  "tag": "accent"
+ },
+ {
+  "id": "a8",
+  "query": "saude coparticipacao",
+  "expected": [
+   "plano-saude"
+  ],
+  "tag": "accent"
+ },
+ {
+  "id": "e1",
+  "query": "IGPM",
+  "expected": [
+   "contrato-aluguel"
+  ],
+  "tag": "exact"
+ },
+ {
+  "id": "e2",
+  "query": "sangria",
+  "expected": [
+   "manual-caixa"
+  ],
+  "tag": "exact"
+ },
+ {
+  "id": "e3",
+  "query": "brindes",
+  "expected": [
+   "treinamento-lgpd"
+  ],
+  "tag": "exact"
+ },
+ {
+  "id": "e4",
+  "query": "infiltração",
+  "expected": [
+   "laudo-vistoria"
+  ],
+  "tag": "exact"
+ },
+ {
+  "id": "e5",
+  "query": "dividendos",
+  "expected": [
+   "ata-cons"
+  ],
+  "tag": "exact"
+ },
+ {
+  "id": "e6",
+  "query": "4821",
+  "expected": [
+   "nota-fiscal"
+  ],
+  "tag": "exact"
+ },
+ {
+  "id": "e7",
+  "query": "grelhado",
+  "expected": [
+   "cardapio"
+  ],
+  "tag": "exact"
+ },
+ {
+  "id": "e8",
+  "query": "dissolução",
+  "expected": [
+   "estatuto"
+  ],
+  "tag": "exact"
+ },
+ {
+  "id": "s1",
+  "query": "sanção financeira por demora",
+  "expected": [
+   "contrato-servico"
+  ],
+  "tag": "semantic"
+ },
+ {
+  "id": "s2",
+  "query": "folga remunerada do empregado",
+  "expected": [
+   "politica-ferias"
+  ],
+  "tag": "semantic"
+ },
+ {
+  "id": "s3",
+  "query": "tratamento lícito de registros de indivíduos",
+  "expected": [
+   "politica-privacidade"
+  ],
+  "tag": "semantic"
+ },
+ {
+  "id": "s4",
+  "query": "negociar com devedores",
+  "expected": [
+   "boleto-cobranca"
+  ],
+  "tag": "semantic"
+ },
+ {
+  "id": "s5",
+  "query": "recrutar candidatos para posição analítica",
+  "expected": [
+   "vaga-analista"
+  ],
+  "tag": "semantic"
+ },
+ {
+  "id": "s6",
+  "query": "verificação em duas etapas",
+  "expected": [
+   "seguranca-info"
+  ],
+  "tag": "semantic"
+ },
+ {
+  "id": "s7",
+  "query": "plataforma fora do ar",
+  "expected": [
+   "acordo-sla"
+  ],
+  "tag": "semantic"
+ },
+ {
+  "id": "s8",
+  "query": "gastos de deslocamento",
+  "expected": [
+   "viagem-reembolso"
+  ],
+  "tag": "semantic"
+ },
+ {
+  "id": "n1",
+  "query": "criptomoeda blockchain",
+  "expected": [],
+  "tag": "negative"
+ },
+ {
+  "id": "n2",
+  "query": "submarino nuclear",
+  "expected": [],
+  "tag": "negative"
+ },
+ {
+  "id": "n3",
+  "query": "feijoada completa",
+  "expected": [],
+  "tag": "negative"
+ },
+ {
+  "id": "n4",
+  "query": "astronauta marte",
+  "expected": [],
+  "tag": "negative"
+ },
+ {
+  "id": "n5",
+  "query": "campeonato de xadrez",
+  "expected": [],
+  "tag": "negative"
+ },
+ {
+  "id": "n6",
+  "query": "vulcão erupção",
+  "expected": [],
+  "tag": "negative"
+ },
+ {
+  "id": "n7",
+  "query": "telescópio espacial",
+  "expected": [],
+  "tag": "negative"
+ },
+ {
+  "id": "n8",
+  "query": "orquestra sinfônica",
+  "expected": [],
+  "tag": "negative"
+ }
+]
