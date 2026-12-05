@@ -19,7 +19,8 @@ import { FolderOpen, MessageSquare } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { UNAVAILABLE_ITEM_MESSAGE, libraryFocusPath, locateQuery, parseChatBridge, type LibraryFocus } from "../nav-bridges";
 import { usageLimitMessage } from "./usage-limit";
-import { ApiError, type Company, type LibraryContext, type LibrarySync, type Evidence, type Answer, type ConversationMessage as BaseConversationMessage, type PersistedConversationMessage as BasePersistedConversationMessage, api, messageFor, useLatestRequest, answerText, citationSourceKey, compactCitations, libraryPath } from "./types-and-api";
+import { StreamInterrupted, askWithPhases, phaseLabel } from "./question-stream";
+import { ApiError, type Company, type LibraryContext, type LibrarySync, type Evidence, type Answer, type ConversationMessage as BaseConversationMessage, type PersistedConversationMessage as BasePersistedConversationMessage, api, apiError, API_BASE, messageFor, useLatestRequest, answerText, citationSourceKey, compactCitations, libraryPath } from "./types-and-api";
 import { NewConversationButton } from "./shared-ui";
 import { REPLAY_TOUR_EVENT, consumeTourReplay } from "./nav-events";
 import { SpaceScopeBar, useChatSpaces } from "./chat-spaces";
@@ -95,6 +96,8 @@ function ConversationLibraryWorkspace({ company, setError, setNotice }: { compan
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [restoringConversation, setRestoringConversation] = useState(true);
   const [asking, setAsking] = useState(false);
+  // Kept apart from the messages so a phase change never moves a reader who scrolled up.
+  const [phase, setPhase] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const historyTrigger = useRef<HTMLButtonElement>(null);
   // Desktop-only: the docked history column can be collapsed; the choice is remembered per user (membership) in localStorage.
@@ -284,6 +287,18 @@ function ConversationLibraryWorkspace({ company, setError, setNotice }: { compan
       if (conversationEpoch.current === requestEpoch && askSequence.current === sequence) setMessages(restoredMessages(saved.messages));
     } catch { /* Keep the delivered answer; feedback becomes available on successful restore. */ }
   }
+  /** After a broken stream: show the saved transcript only if the server did finish this turn. */
+  async function recoverTranscript(savedConversationId: string, submittedQuestion: string, requestEpoch: number, sequence: number) {
+    const known = new Set(messages.map((item) => item.id));
+    try {
+      const saved = await api<{ messages: PersistedConversationMessage[] }>(`/organizations/${company.id}/conversations/${savedConversationId}`);
+      const [asked, answered] = saved.messages.slice(-2);
+      if (conversationEpoch.current !== requestEpoch || askSequence.current !== sequence) return;
+      if (asked?.content !== submittedQuestion || answered?.role !== "assistant" || known.has(answered.id)) return;
+      setMessages(restoredMessages(saved.messages));
+      setError(null);
+    } catch { /* The error stays on screen. */ }
+  }
   async function ask(event: FormEvent) {
     event.preventDefault();
     const submittedQuestion = question.trim();
@@ -304,8 +319,11 @@ function ConversationLibraryWorkspace({ company, setError, setNotice }: { compan
     setQuestion("");
     setMentions([]);
     setAsking(true);
+    setPhase(null);
     try {
-      const result = await api<Answer>(`/organizations/${company.id}/questions`, { method: "POST", body: JSON.stringify({ question: submittedQuestion, scope: "selection", providers: selectedProviders, mentions: selectedMentions.map((item) => ({ kind: item.kind, node_id: item.node_id, name: item.name })), conversation_id: conversationId, space_ids: payloadSpaceIds(chatSpaces.selected) }) });
+      const body = JSON.stringify({ question: submittedQuestion, scope: "selection", providers: selectedProviders, mentions: selectedMentions.map((item) => ({ kind: item.kind, node_id: item.node_id, name: item.name })), conversation_id: conversationId, space_ids: payloadSpaceIds(chatSpaces.selected) });
+      const path = `/organizations/${company.id}/questions`;
+      const result = await askWithPhases<Answer>({ fetch: (input, init) => fetch(input, init), url: `${API_BASE}${path}/stream`, body, onPhase: (next) => setPhase(phaseLabel(next)), fallback: () => api<Answer>(path, { method: "POST", body }), toError: (status, data) => apiError({ status }, data) });
       const answer = { ...result, citations: compactCitations(result.citations) };
       if (conversationEpoch.current !== requestEpoch) return;
       if (result.conversation_id) {
@@ -321,6 +339,7 @@ function ConversationLibraryWorkspace({ company, setError, setNotice }: { compan
       const error = usageLimitMessage(caught) ?? messageFor(caught);
       setMessages((items) => items.map((item) => item.id === pendingId ? { ...item, pending: false, error } : item));
       setError(error);
+      if (caught instanceof StreamInterrupted && conversationId) void recoverTranscript(conversationId, submittedQuestion, requestEpoch, sequence);
     }
     finally { setAsking(false); }
   }
@@ -330,7 +349,7 @@ function ConversationLibraryWorkspace({ company, setError, setNotice }: { compan
       <main id="consultas" className="conversation-panel relative flex min-h-[560px] min-w-0 flex-col bg-panel">
         <div className="chat-topbar flex shrink-0 items-center justify-end gap-1 border-b border-line-soft bg-panel px-3 py-1.5 sm:px-5">{historyCollapsed && <button type="button" onClick={() => changeHistoryCollapsed(false)} aria-label="Mostrar histórico" title="Mostrar histórico (Ctrl/⌘ \)" className="history-reopen-btn mo-interactive mr-auto grid min-h-9 min-w-9 place-items-center rounded-md text-muted-foreground hover:bg-sage"><PanelLeftOpen size={16} aria-hidden="true" /></button>}<button type="button" data-tour="history" onClick={() => setHistoryOpen((open) => !open)} ref={historyTrigger} aria-expanded={historyOpen} className="chat-topbar-history mr-auto inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs text-muted-foreground hover:bg-sage"><History size={16} aria-hidden="true" /><span className="hidden sm:inline">Conversas</span></button><SyncIndicator tools={syncStatus.tools} /><span className="chat-topbar-new"><NewConversationButton onClick={startNewConversation} disabled={asking} /></span></div>
         <Transition show={historyOpen} variant="slide-x" className="conversation-history-presence"><ConversationHistory active={historyOpen} organizationId={company.id} activeId={conversationId} refreshKey={conversationId} disabled={asking} onOpen={openConversation} onDeleted={conversationDeleted} onClose={closeHistory} /></Transition>
-        <div ref={transcriptRef} onScroll={(event) => { const el = event.currentTarget; followTranscript.current = el.scrollHeight - el.scrollTop - el.clientHeight < 96; }} role="log" aria-label="Conversa com seus documentos" aria-live="polite" className="flex-1 overflow-y-auto px-5 py-6 sm:px-7">{restoringConversation ? <LoadingBlock label="Restaurando sua conversa…" className="mx-auto max-w-3xl space-y-6"><SkeletonText lines={2} /><SkeletonText lines={4} /><SkeletonList rows={2} /></LoadingBlock> : messages.length > 0 ? <div className="mx-auto max-w-3xl space-y-5">{messages.map((message) => message.role === "user" ? <Enter key={message.id} variant="pop" origin="user" className="ml-auto max-w-[85%]"><p className="mb-1 text-right text-xs font-medium text-muted-foreground">{message.contextName}</p><div className="conversation-question px-4 py-3 text-sm leading-6">{message.content}{Boolean(message.mentions?.length) && <span className="mt-2 block text-xs">{mentionSummary(message.mentions ?? [])}</span>}</div></Enter> : <Enter as="article" key={message.id} variant="slide" origin="assistant" className="conversation-answer"><div className="flex items-center gap-2"><span className="grid size-7 place-items-center rounded-lg bg-sage-selected text-primary"><Sparkles size={16} /></span><div><p className="text-sm font-semibold text-ink">Arquivio</p><p className="text-xs text-muted-foreground">{message.contextName}</p></div></div>{(message.pending || (!message.error && message.answer && (message.fresh || Boolean(message.providers?.length)))) && <SourceReadingStatus providers={message.providers} reading={Boolean(message.pending)} />}{message.pending ? <PendingAnswer providers={message.providers} /> : message.error ? <div className="mt-4 text-sm leading-6 text-rose-700"><p>Não foi possível concluir esta pergunta: {message.error}</p><button type="button" className="mt-2 min-h-11 underline" onClick={() => { setQuestion(message.content); setMentions(message.mentions ?? []); setAllTools(message.allTools ?? true); setQueryProviders(message.providers ?? []); composerRef.current?.focus(); }}>Repetir com este contexto</button></div> : message.answer ? <><AssistantAnswer onOpenFile={openFile} onOpenLibrary={openCitationInLibrary} onAskOnly={askOnlyAboutCitation} messageId={message.id} answer={message.answer} animate={Boolean(message.fresh)} onProgress={followReveal} onRevealed={() => revealFinished(message.id)} />
+        <div ref={transcriptRef} onScroll={(event) => { const el = event.currentTarget; followTranscript.current = el.scrollHeight - el.scrollTop - el.clientHeight < 96; }} role="log" aria-label="Conversa com seus documentos" aria-live="polite" className="flex-1 overflow-y-auto px-5 py-6 sm:px-7">{restoringConversation ? <LoadingBlock label="Restaurando sua conversa…" className="mx-auto max-w-3xl space-y-6"><SkeletonText lines={2} /><SkeletonText lines={4} /><SkeletonList rows={2} /></LoadingBlock> : messages.length > 0 ? <div className="mx-auto max-w-3xl space-y-5">{messages.map((message) => message.role === "user" ? <Enter key={message.id} variant="pop" origin="user" className="ml-auto max-w-[85%]"><p className="mb-1 text-right text-xs font-medium text-muted-foreground">{message.contextName}</p><div className="conversation-question px-4 py-3 text-sm leading-6">{message.content}{Boolean(message.mentions?.length) && <span className="mt-2 block text-xs">{mentionSummary(message.mentions ?? [])}</span>}</div></Enter> : <Enter as="article" key={message.id} variant="slide" origin="assistant" className="conversation-answer"><div className="flex items-center gap-2"><span className="grid size-7 place-items-center rounded-lg bg-sage-selected text-primary"><Sparkles size={16} /></span><div><p className="text-sm font-semibold text-ink">Arquivio</p><p className="text-xs text-muted-foreground">{message.contextName}</p></div></div>{(message.pending || (!message.error && message.answer && (message.fresh || Boolean(message.providers?.length)))) && <SourceReadingStatus providers={message.providers} reading={Boolean(message.pending)} />}{message.pending ? <PendingAnswer providers={message.providers} phase={phase} /> : message.error ? <div className="mt-4 text-sm leading-6 text-rose-700"><p>Não foi possível concluir esta pergunta: {message.error}</p><button type="button" className="mt-2 min-h-11 underline" onClick={() => { setQuestion(message.content); setMentions(message.mentions ?? []); setAllTools(message.allTools ?? true); setQueryProviders(message.providers ?? []); composerRef.current?.focus(); }}>Repetir com este contexto</button></div> : message.answer ? <><AssistantAnswer onOpenFile={openFile} onOpenLibrary={openCitationInLibrary} onAskOnly={askOnlyAboutCitation} messageId={message.id} answer={message.answer} animate={Boolean(message.fresh)} onProgress={followReveal} onRevealed={() => revealFinished(message.id)} />
         {message.persisted && conversationId && message.answer?.answer && <AnswerActions organizationId={company.id} conversationId={conversationId} messageId={message.id} text={message.answer.answer} sources={message.answer.citations} clickUpEnabled={clickUpConnected(contexts)} />}
         {message.persisted && conversationId && <AnswerFeedback organizationId={company.id} conversationId={conversationId} messageId={message.id} initialVote={message.feedback} />}</> : null}</Enter>)}</div> : <div className="mx-auto flex h-full max-w-md flex-col items-center justify-center py-16 text-center"><span className="grid size-12 place-items-center rounded-lg bg-sage text-primary"><Sparkles size={22} /></span><h2 className="mt-4 text-lg font-semibold text-ink">O que você quer descobrir?</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">Pergunte sobre conteúdo indexado. Se quiser restringir a pergunta, escolha ferramentas abaixo ou mencione arquivos e pastas com @ ou /.</p>{canAsk && <div className="mt-6 flex flex-wrap justify-center gap-2">{(suggestions.length > 0 ? suggestions : ["Quais são os principais prazos?", "O que foi definido sobre as entregas?", "Quais são as responsabilidades da equipe?"]).map((prompt) => <button key={prompt} onClick={() => { setQuestion(prompt); setMentions([]); composerRef.current?.focus(); }} className="rounded-md border border-line px-3 py-2 text-xs text-muted-foreground hover:border-primary hover:bg-sage">{prompt}</button>)}</div>}</div>}</div>
         <form data-tour="composer" onSubmit={(event) => { void ask(event); }} className="conversation-composer shrink-0 bg-panel p-4 sm:px-7 sm:py-5">
@@ -350,9 +369,9 @@ function ConversationLibraryWorkspace({ company, setError, setNotice }: { compan
   </div></>;
 }
 
-function PendingAnswer({ providers }: { providers?: string[] }) {
+function PendingAnswer({ providers, phase }: { providers?: string[]; phase: string | null }) {
   return <div className="answer-pending" aria-busy="true">
-    <div className="answer-thinking"><TypingIndicator label="Pensando na sua resposta…" /><span aria-hidden="true">Pensando na sua resposta…</span></div>
+    <div className="answer-thinking"><TypingIndicator label="Pensando na sua resposta…" /><span aria-hidden={phase ? undefined : true}>{phase ?? "Pensando na sua resposta…"}</span></div>
     <LoadingBlock label="Preparando a resposta e consultando documentos…" className="answer-pending-skeleton"><SkeletonText lines={3} /><div className="answer-sources-loading"><SkeletonLine width="4rem" /><SkeletonList rows={Math.min(Math.max(providers?.length ?? 0, 1), 3)} /></div></LoadingBlock>
   </div>;
 }
