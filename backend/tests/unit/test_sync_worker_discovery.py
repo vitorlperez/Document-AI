@@ -95,7 +95,7 @@ def _run_task(monkeypatch, *, known_rows: list, manual_mode: str | None = None,
         def project_successful_sync(self, **kwargs):
             seen["project_kwargs"] = kwargs
 
-    monkeypatch.setattr(tasks, "get_settings", lambda: SimpleNamespace(openai_api_key=None))
+    monkeypatch.setattr(tasks, "get_settings", lambda: SimpleNamespace(openai_api_key=None, openai_base_url=None))
     monkeypatch.setattr(tasks, "build_engine", lambda _: object())
     monkeypatch.setattr(tasks, "build_session_factory", lambda _: lambda: FakeSession())
     monkeypatch.setattr(tasks, "IngestionService", Service)
@@ -103,7 +103,7 @@ def _run_task(monkeypatch, *, known_rows: list, manual_mode: str | None = None,
                         lambda _: SimpleNamespace(get=lambda name, **__: Provider()))
     monkeypatch.setattr(tasks, "EmbeddingService",
                         lambda *_: SimpleNamespace(embed_workspace=lambda **__: 0))
-    monkeypatch.setattr(tasks, "OpenAIQuestionProvider", lambda _: object())
+    monkeypatch.setattr(tasks, "OpenAIQuestionProvider", lambda _, **__: object())
     monkeypatch.setattr(tasks, "LibraryService", Library)
     if manual_mode:
         from app.library import manual_sync

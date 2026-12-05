@@ -9,6 +9,7 @@ from time import monotonic
 from uuid import UUID
 
 from celery import Celery
+from celery.signals import worker_init
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -108,6 +109,16 @@ def create_celery_app(settings: Settings) -> Celery:
     celery_app.conf.broker_url = settings.redis_url
     celery_app.conf.beat_schedule = beat_schedule(settings.sync_scheduler_interval_minutes, getattr(settings, "google_drive_sa_enabled", False))
     return celery_app
+
+
+@worker_init.connect
+def check_worker_secrets(**_):
+    """Stop the worker (not Beat) at boot on invalid Settings or robot Drive without its key."""
+    try:
+        get_settings().require_sa_key()
+    except ValueError as error:
+        # Celery logs and swallows exceptions from signal receivers; only SystemExit stops the boot.
+        raise SystemExit(str(error)) from None
 
 
 def maintain_drive_sa(*, session, settings, service=None, now=None):
@@ -596,7 +607,8 @@ def _embedding_service(session: Session, settings: Settings) -> EmbeddingService
     return EmbeddingService(
         session,
         OpenAIQuestionProvider(
-            settings.openai_api_key.get_secret_value() if settings.openai_api_key else None
+            settings.openai_api_key.get_secret_value() if settings.openai_api_key else None,
+            base_url=settings.openai_base_url,
         ),
     )
 

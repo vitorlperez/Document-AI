@@ -122,7 +122,7 @@ def test_exhausted_embedding_rate_limit_rolls_back_and_marks_job_failed(
         google_oauth_client_secret=None,
         google_oauth_redirect_uri=None,
         google_token_encryption_key=None,
-        openai_api_key=None,
+        openai_api_key=None, openai_base_url=None,
     )
     monkeypatch.setattr(tasks, "get_settings", lambda: settings)
     monkeypatch.setattr(tasks, "build_engine", lambda _: object())
@@ -260,7 +260,7 @@ def _run_remote_fault(monkeypatch, error, max_retries):
         google_oauth_client_secret=None,
         google_oauth_redirect_uri=None,
         google_token_encryption_key=None,
-        openai_api_key=None,
+        openai_api_key=None, openai_base_url=None,
     )
     monkeypatch.setattr(tasks, "get_settings", lambda: settings)
     monkeypatch.setattr(tasks, "build_engine", lambda _: object())

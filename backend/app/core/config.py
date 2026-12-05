@@ -339,8 +339,7 @@ class Settings(BaseSettings):
     def validate_sa_key(self):
         if self.google_drive_sa_enabled is None:
             self.google_drive_sa_enabled = drive_sa_enabled_default(None, self.deployment_mode)
-        if self.google_drive_sa_enabled and not self.google_sa_key_encryption_key:
-            raise ValueError("GOOGLE_SA_KEY_ENCRYPTION_KEY is required when robot Drive is enabled")
+        # Presence is not checked here (alembic, Beat and MCP load Settings too): see require_sa_key.
         if self.google_sa_key_encryption_key:
             from cryptography.fernet import Fernet
             Fernet(self.google_sa_key_encryption_key.get_secret_value().encode())
@@ -349,6 +348,11 @@ class Settings(BaseSettings):
                 self.notion_token_encryption_key, self.clickup_token_encryption_key)):
                 raise ValueError("robot Drive requires a dedicated encryption key")
         return self
+
+    def require_sa_key(self) -> None:
+        """Boot check of the components that use the robot key (API and worker)."""
+        if self.google_drive_sa_enabled and not self.google_sa_key_encryption_key:
+            raise ValueError("GOOGLE_SA_KEY_ENCRYPTION_KEY is required when robot Drive is enabled")
 
     def cipher_keys(self, provider: str) -> list[str | None]:
         key = {"google_drive_sa": self.google_sa_key_encryption_key, "google_drive": self.google_token_encryption_key,

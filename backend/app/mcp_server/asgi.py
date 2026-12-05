@@ -116,7 +116,9 @@ def build_mcp_app(settings: Settings, session_factory, rate_limiter: RateLimiter
     metadata_path = f"/.well-known/oauth-protected-resource{path}"
     audit = AuditWriter(session_factory)
     # Semantic search needs a key; without one the MCP `search` stays lexical (and charges no embedding quota).
-    embedder = OpenAIQuestionProvider(settings.openai_api_key.get_secret_value()) if settings.openai_api_key else None
+    embedder = OpenAIQuestionProvider(
+        settings.openai_api_key.get_secret_value(), base_url=settings.openai_base_url,
+    ) if settings.openai_api_key else None
 
     def run_sync(name: str, arguments: dict[str, object], principal: Principal) -> dict[str, object] | None:
         started, status, count, document_id, result = time.perf_counter(), "ok", None, None, None

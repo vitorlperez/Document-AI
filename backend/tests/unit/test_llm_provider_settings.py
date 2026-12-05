@@ -230,7 +230,7 @@ def test_providers_hold_keys_as_secretstr_not_plain_strings(monkeypatch):
 
 
 def test_provider_built_from_the_key_alone_follows_openai_base_url_env(monkeypatch):
-    """Worker and MCP build OpenAIQuestionProvider(key) without Settings: the env var must reach them."""
+    """A provider built from the key alone (eval scripts) still follows the env var."""
     monkeypatch.setenv("OPENAI_BASE_URL", "http://vllm:8000/")
     assert OpenAIQuestionProvider("sk-x").base_url == "http://vllm:8000"
     monkeypatch.delenv("OPENAI_BASE_URL")
