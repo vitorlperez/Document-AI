@@ -129,14 +129,16 @@ def test_search_sanitizes_snippets_and_marks_all_results_untrusted(factory, monk
     a = seed_tenant(factory, "A", "Aurora")
     hit = SimpleNamespace(document_id=a.document_id, title="plano", url="https://drive.example.test/A",
                           snippet="Aurora" + chr(0xE0041) + chr(0x202E), spaces=())
-    monkeypatch.setattr(tools.RetrievalService, "search", lambda *_args, **_kwargs: [hit])
+    monkeypatch.setattr(tools.HybridRetriever, "search", lambda *_args, **_kwargs: [hit])
     with factory() as session:
         result = tools.run_search(session, _principal(a), "Aurora")
+    assert result["results"][0]["title"] == "plano"  # the patched hit, not the seeded "A plano.pdf": the patch is effective
     assert result["results"][0]["text"] == "Aurora"
     assert result["metadata"] == {"content_trust": "untrusted_document_content", "notice": UNTRUSTED_NOTICE}
-    monkeypatch.setattr(tools.RetrievalService, "search", lambda *_args, **_kwargs: [])
+    monkeypatch.setattr(tools.HybridRetriever, "search", lambda *_args, **_kwargs: [])
     with factory() as session:
-        assert tools.run_search(session, _principal(a), "Aurora")["metadata"] == result["metadata"]
+        empty = tools.run_search(session, _principal(a), "Aurora")
+    assert empty["results"] == [] and empty["metadata"] == result["metadata"]
 
 
 class _MeaningEmbedder:
