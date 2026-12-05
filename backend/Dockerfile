@@ -15,6 +15,7 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project ${EXTRAS:+--extra $EXTRAS}
 
 COPY app ./app
+COPY ee ./ee
 COPY alembic ./alembic
 COPY alembic.ini ./
 RUN uv sync --frozen --no-dev --no-editable ${EXTRAS:+--extra $EXTRAS}
