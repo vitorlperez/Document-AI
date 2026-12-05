@@ -60,7 +60,9 @@ jobs:
           if uv run --frozen python -c "import workos" 2>/dev/null; then
             echo "workos presente no venv do núcleo" >&2; exit 1
           fi
+          # self_host + local exigem BOOTSTRAP_ADMIN_EMAIL e SECRET_KEY (>= 32 bytes); DATABASE_URL vem do job.
           DEPLOYMENT_MODE=self_host AUTH_PROVIDER=local BILLING_PROVIDER=none \
+          BOOTSTRAP_ADMIN_EMAIL=admin@example.test SECRET_KEY=ci-only-secret-key-0123456789abcdef0123 \
             uv run --frozen python -c "import app.main"
           uv run --frozen pytest -q tests/unit
       - name: Check public OpenAPI contract
