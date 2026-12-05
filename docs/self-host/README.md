@@ -107,6 +107,23 @@ ilegíveis) em local separado do dump. O volume `redis_data` é só fila; não p
 No `.env`: `OCR_ENGINE=docling_serve`. Depois `docker compose --profile ocr up -d --build`. O serviço `docling`
 (build em `infra/docling`) reserva até 6 GiB de RAM.
 
+## Escolher o provedor de LLM
+
+O LLM que escreve as respostas é escolhido por `LLM_PROVIDER` no `.env`. O padrão é `openai`, sem mudança alguma de comportamento.
+
+| `LLM_PROVIDER` | Chave exigida | Modelo de resposta (padrão) | Modelo do planejador (padrão) |
+|---|---|---|---|
+| `openai` | `OPENAI_API_KEY` (opcional, como hoje) | `gpt-5-mini` | `gpt-5-nano` |
+| `anthropic` | `ANTHROPIC_API_KEY` | `claude-sonnet-5-5` | `claude-haiku-5-5` |
+| `openrouter` | `OPENROUTER_API_KEY` | `openai/gpt-5-mini` | `openai/gpt-5-nano` |
+
+- **Embeddings continuam na OpenAI.** A busca semântica e a indexação usam `OPENAI_API_KEY` e `text-embedding-3-small` em qualquer provedor; o modelo fica gravado em cada trecho e trocá-lo exige reindexar. Com `anthropic` ou `openrouter` e sem `OPENAI_API_KEY`, a API sobe, mas a busca semântica fica indisponível (aviso no log).
+- **Chave do provedor escolhido.** A API se recusa a subir sem ela, com um erro que cita o nome da variável (nunca o valor). O worker e o MCP sobem sem chave de LLM.
+- **Modelos.** `LLM_ANSWER_MODEL` e `LLM_PLANNER_MODEL` sobrescrevem os padrões do provedor; `AGENT_SYNTHESIS_MODEL`, `AGENT_PLANNER_MODEL` e `AGENT_FILE_SUMMARY_MODEL`, se definidos, têm precedência sobre eles. No `openai`, as chamadas fixas de resposta continuam em `gpt-5-mini`.
+- **Modelos suportados.** Anthropic: Claude Sonnet 5.5 e Haiku 5.5 (usam saída estruturada nativa e o parâmetro `effort`; modelos mais antigos podem recusar). OpenRouter: modelos que aceitam `response_format` com `json_schema` estrito, como `openai/gpt-5-*`; o roteamento exige upstreams que honrem o parâmetro.
+- **Qualidade.** Anthropic e OpenRouter são suportados, mas a qualidade das respostas foi medida (golden set) só com o padrão `openai`. Modelos fracos ou sem saída estruturada estrita pioram as respostas: quando o JSON vem inválido, o sistema cai no mesmo fallback de hoje (resposta vazia / busca por relevância).
+- **`OPENAI_BASE_URL`** (padrão `https://api.openai.com`) aponta a OpenAI para um endpoint compatível (Azure, vLLM). A `OPENAI_API_KEY` é enviada a esse host: use só um host que você controla. `http://` só em rede interna (a chave vai sem TLS; a API avisa no boot). A variável vale para a API, o worker (indexação) e o MCP (embeddings) e é lida do ambiente (o compose já a repassa). Informe a base **sem `/v1`** (ex.: `https://<recurso>.openai.azure.com/openai`); no Azure, os deployments precisam se chamar como os modelos: `gpt-5-mini`, `gpt-5-nano` e `text-embedding-3-small`. As chaves da Anthropic e do OpenRouter vão apenas para `api.anthropic.com` e `openrouter.ai`.
+
 ## Mais
 
 - [Conectores (Google Drive, OneDrive/SharePoint, Notion)](connectors.md)
