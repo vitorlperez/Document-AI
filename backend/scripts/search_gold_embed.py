@@ -12,9 +12,9 @@ from pathlib import Path
 BACKEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND))
 
-from app.knowledge.openai_provider import OpenAIQuestionProvider  # noqa: E402
-from app.knowledge.questions import EMBEDDING_MODEL  # noqa: E402
-from tests.eval.search_gold.codec import encode  # noqa: E402
+from app.knowledge.openai_provider import OpenAIQuestionProvider
+from app.knowledge.questions import EMBEDDING_MODEL
+from tests.eval.search_gold.codec import encode
 
 GOLD = BACKEND / "tests" / "eval" / "search_gold"
 QUERY_CHARS = 500  # same truncation as HybridRetriever

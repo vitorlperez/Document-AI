@@ -95,8 +95,8 @@ def test_rrf_fuses_both_sides_with_k60_and_max_per_document(factory):
 def test_document_score_is_best_chunk_not_the_sum(factory):
     tenant = _tenant(factory, "A", "x")
     with factory.begin() as session:
-        many = _doc(session, tenant, "many", "aluguel um", [1.0, 0.0],
-                    extra_chunks=[("aluguel dois", [1.0, 0.0]), ("aluguel tres", [1.0, 0.0])])
+        many = _doc(session, tenant, "many", "aluguel um", [1.0, 0.0],  # distinct vectors: deterministic ranks
+                    extra_chunks=[("aluguel dois", [0.9, 0.1]), ("aluguel tres", [0.8, 0.2])])
     (hit,) = _search(factory, tenant, (Embedder(), {"meter": Meter()}), "aluguel")
     assert hit.document_id == many and hit.score == pytest.approx(2 / (RRF_K + 1))
 

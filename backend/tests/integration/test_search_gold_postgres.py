@@ -15,8 +15,8 @@ from sqlalchemy.orm import sessionmaker
 from app.access.models import ALL_SCOPES
 from app.access.principal import Principal
 from app.access.scope import ScopedAccess
-from app.knowledge.models import Document, DocumentChunk
 from app.knowledge.hybrid import HybridRetriever
+from app.knowledge.models import Document, DocumentChunk
 from app.knowledge.questions import EMBEDDING_MODEL
 from app.knowledge.retrieval import RetrievalService
 from app.knowledge.similarity import PgVectorSimilarity
