@@ -42,3 +42,25 @@ def test_downgrade_removes_every_object(engine, test_database_url):  # noqa: F81
         assert connection.scalar(text("SELECT count(*) FROM pg_proc WHERE proname = 'arquivio_search_vector_v2_trigger'")) == 0
         assert connection.scalar(text("SELECT count(*) FROM pg_indexes WHERE indexname = 'ix_document_chunks_search_vector_v2'")) == 0
     run_alembic("upgrade", "head", database_url=test_database_url)  # o fixture ainda faz downgrade base
+
+
+@pytest.mark.parametrize("index_state", ["valid", "missing", "invalid"])
+def test_0044_is_rerunnable_after_a_failed_concurrent_index(engine, test_database_url, index_state):  # noqa: F811
+    """Falha do CREATE INDEX CONCURRENTLY deixa tudo antes do bloco gravado e a versão em 0043: reexecutar tem de passar."""
+    index = "ix_document_chunks_search_vector_v2"
+    with engine.begin() as connection:
+        if index_state == "missing":
+            connection.execute(text(f"DROP INDEX {index}"))
+        elif index_state == "invalid":
+            connection.execute(text(f"UPDATE pg_index SET indisvalid = false WHERE indexrelid = '{index}'::regclass"))
+    run_alembic("stamp", "20261024_0043", database_url=test_database_url)
+    if index_state == "invalid":  # o runbook manda dropar o índice INVALID e repetir o deploy
+        with engine.begin() as connection:
+            connection.execute(text(f"DROP INDEX {index}"))
+    run_alembic("upgrade", "head", database_url=test_database_url)
+    with engine.connect() as connection:
+        assert connection.scalar(text("SELECT indisvalid FROM pg_index "
+                                      f"WHERE indexrelid = '{index}'::regclass"))
+        assert connection.scalar(text("SELECT count(*) FROM pg_ts_config WHERE cfgname = 'arquivio'")) == 1
+        assert connection.scalar(text("SELECT count(*) FROM pg_trigger "
+                                      "WHERE tgname = 'document_chunks_search_vector_v2'")) == 1
