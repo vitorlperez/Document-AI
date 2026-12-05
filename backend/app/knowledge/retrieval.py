@@ -1,10 +1,11 @@
 """Evidence retrieval without generation, always tenant/member scoped (search and fetch tools)."""
 
+import unicodedata
 from dataclasses import dataclass, replace
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import func, literal_column, or_, select
+from sqlalchemy import and_, case, func, literal_column, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.scoping import OrganizationScope
@@ -12,7 +13,6 @@ from app.core.sqlids import ids_clause
 from app.integrations.models import DataSource
 from app.knowledge.models import Document, DocumentChunk
 from app.knowledge.questions import join_overlapping_text, query_terms
-from app.knowledge.search import _excerpt
 from app.knowledge.space_seals import spaces_by_document
 from app.knowledge.untrusted import strip_invisible
 from app.library.service import LibraryService, QuestionSelection
@@ -23,6 +23,20 @@ from app.workspaces.models import WorkspaceFolder
 MAX_FETCH_CHARS = 100_000  # Claude tolerates ~150k characters per tool result
 MAX_SEARCH_LIMIT = 20
 SNIPPET_CHARS = 400
+
+
+def _fold(text: str) -> str:
+    """Lowercase without accents, one output character per input character (positions map back to the original)."""
+    return "".join(unicodedata.normalize("NFD", char.lower())[0] for char in text)
+
+
+def _snippet(text: str, terms: list[str], *, limit: int) -> str:
+    """Excerpt around the first matching term, accent-insensitive like the index (ADR-0025)."""
+    folded = _fold(text)
+    position = next((found for term in terms if (found := folded.find(_fold(term))) >= 0), -1)
+    start = max(0, position - 80)
+    excerpt = text[start : start + limit].strip()
+    return f"…{excerpt}" if start else excerpt
 
 
 @dataclass(frozen=True)
@@ -79,10 +93,19 @@ class RetrievalService:
         limit = max(1, min(limit, MAX_SEARCH_LIMIT))
         filters = self._scoped(scope, selection, access)
         if self.session.bind is not None and self.session.bind.dialect.name == "postgresql":
-            tsquery = func.to_tsquery("simple", " | ".join(terms))
-            vector = literal_column("document_chunks.search_vector")
-            rank = func.ts_rank_cd(vector, tsquery)
-            filters.append(vector.op("@@")(tsquery))
+            # v2 (config arquivio: unaccent + simple) with fallback to the old column while v2 is NULL (ADR-0025)
+            joined = " | ".join(terms)
+            query_v2, query_old = func.to_tsquery("public.arquivio", joined), func.to_tsquery("simple", joined)
+            vector_v2 = literal_column("document_chunks.search_vector_v2")
+            vector_old = literal_column("document_chunks.search_vector")
+            rank = case(
+                (vector_v2.is_(None), func.ts_rank_cd(vector_old, query_old)),
+                else_=func.ts_rank_cd(vector_v2, query_v2),
+            )
+            filters.append(or_(
+                vector_v2.op("@@")(query_v2),
+                and_(vector_v2.is_(None), vector_old.op("@@")(query_old)),
+            ))
         else:  # SQLite test path, same as search.py:74-80
             rank = func.length(DocumentChunk.text) * 0 + 1.0
             filters.append(or_(*(func.lower(DocumentChunk.search_text).contains(t) for t in terms)))
@@ -103,7 +126,7 @@ class RetrievalService:
                 continue
             best[key] = SearchHit(
                 document_id=document.id, title=document.name, url=document.source_url,
-                snippet=strip_invisible(_excerpt(chunk.text, " ".join(terms), limit=SNIPPET_CHARS)),
+                snippet=strip_invisible(_snippet(chunk.text, terms, limit=SNIPPET_CHARS)),
                 page_number=chunk.page_number, score=float(score), source_provider=provider,
             )
         hits = list(best.values())[:limit]

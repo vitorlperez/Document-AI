@@ -1,8 +1,8 @@
 {
  "lexical": {
   "accent": {
-   "mrr": 0.0,
-   "recall@10": 0.0
+   "mrr": 1.0,
+   "recall@10": 1.0
   },
   "exact": {
    "mrr": 1.0,
