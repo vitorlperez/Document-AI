@@ -79,7 +79,7 @@ def test_selection_unions_tools_and_filters_file_and_folder_mentions(selection_n
 
 def test_selection_accepts_every_supported_tool_at_once(selection_nodes):
     client, _, organization_id, _, provider = selection_nodes
-    every_tool = ["google_drive", "notion", "onedrive", "clickup"]
+    every_tool = ["google_drive", "notion", "onedrive"]
     response = selection(client, organization_id, every_tool)
     assert response.status_code == 200
     assert response.json()["resolved_context"]["providers"] == every_tool
@@ -90,7 +90,7 @@ def test_selection_accepts_every_supported_tool_at_once(selection_nodes):
     {"providers": []},
     {"providers": ["google", "google_drive"]},
     {"providers": ["notion", "notion"]},
-    {"providers": ["google_drive", "notion", "onedrive", "clickup", "unknown"]},
+    {"providers": ["google_drive", "notion", "onedrive", "sharepoint", "unknown"]},
     {"providers": ["unknown"]},
     {"providers": ["notion"], "provider": "notion"},
     {"providers": ["notion"], "mentions": [{"kind": "file", "node_id": "invalid"}]},

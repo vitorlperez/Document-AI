@@ -135,7 +135,7 @@ def legacy_plan(settings: Settings) -> PlanDefinition:
 
 
 # Self-host (community edition): every connector except SharePoint, which stays a paid/ee capability.
-COMMUNITY_PROVIDERS = ("google_drive", "google_drive_sa", "notion", "onedrive", "clickup")
+COMMUNITY_PROVIDERS = ("google_drive", "google_drive_sa", "notion", "onedrive")
 
 
 def community_plan(settings: Settings) -> PlanDefinition:

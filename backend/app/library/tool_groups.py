@@ -10,7 +10,7 @@ GOOGLE_DRIVE_ALIASES = frozenset({"google", "google_drive", "google_drive_sa"})
 
 _LABELS = {
     "google_drive": "Google Drive", "onedrive": "OneDrive", "sharepoint": "SharePoint",
-    "notion": "Notion", "clickup": "ClickUp",
+    "notion": "Notion",
 }
 
 

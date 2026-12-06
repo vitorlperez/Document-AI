@@ -22,6 +22,7 @@ from app.ingestion.extraction.cache import purge_cache
 from app.ingestion.extraction.mime import normalize_mime_type
 from app.ingestion.models import ProcessingJob, ProcessingJobStatus
 from app.ingestion.service import EMPTY_CONTENT, DiscoveryResult, IngestionService
+from app.integrations.base import ProviderNotConfigured
 from app.integrations.errors import SourceRemoteUnauthorized
 from app.integrations.google_drive_sa import FolderAccessLost, RobotUnavailable, SaRequestError
 from app.integrations.http import RemoteThrottled
@@ -568,11 +569,9 @@ def _discover_kwargs(
         document.external_file_id: (document.modified_at, document.index_status)
         for document in known_rows
     }
-    if source_provider in {"notion", "clickup"}:
-        from app.integrations.clickup import CLICKUP_PROCESSING_VERSION
+    if source_provider == "notion":
         from app.integrations.notion import NOTION_PROCESSING_VERSION
-        expected_version = (NOTION_PROCESSING_VERSION if source_provider == "notion"
-                            else CLICKUP_PROCESSING_VERSION)
+        expected_version = NOTION_PROCESSING_VERSION
         if any(document.index_status == "indexed" and
                document.processing_version != expected_version
                for document in known_rows):
@@ -1014,6 +1013,18 @@ def reconcile_workspace_folder(self, job_id: str) -> None:  # type: ignore[no-un
             if exhausted:
                 return
             raise self.retry(countdown=max(error.retry_after_seconds or 0, 30 * (2 ** self.request.retries)))
+        except ProviderNotConfigured:
+            # A source whose provider left the registry (e.g. a legacy row) never heals by
+            # retrying: fail the job at once and leave the rest of the library untouched.
+            session.rollback()
+            if run_token is None:
+                raise
+            _fail(service, session, UUID(job_id), run_token, "provider_unavailable")
+            logger.warning(
+                "workspace reconciliation skipped: provider not configured",
+                extra={"event": "ingestion_sync", "result": "provider_unavailable",
+                       "provider": source_provider, "action": "reconcile", "job_id": job_id},
+            )
         except Exception as error:
             session.rollback()
             if run_token is None:
