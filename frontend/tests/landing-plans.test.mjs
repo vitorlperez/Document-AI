@@ -84,7 +84,7 @@ test("signed-in visitors get 'Ir para o app' on every CTA surface, never a signu
 test("/empresas is a public landing: routed, not auto-entered, with its own copy", () => {
   assert.match(read("../app/empresas/page.tsx"), /ProductApp screen="home"/);
   assert.match(productApp, /pathname === "\/empresas" \? <BusinessLandingPage/);
-  for (const literal of ["ARQUIVIO PARA EMPRESAS", "O conhecimento do time, ", "em uma só pergunta.", "Conecte Drive, OneDrive, Notion, SharePoint e ClickUp. Seu time pergunta, o Arquivio responde e mostra de qual documento veio.", "Ninguém sabe onde está.", "Todo mundo pergunta no chat.", "Seu time já tem as respostas.", "Falta achá-las.", "Owner, Admin e Membro."]) assert.ok(business.includes(literal), `missing: ${literal}`);
+  for (const literal of ["ARQUIVIO PARA EMPRESAS", "O conhecimento do time, ", "em uma só pergunta.", "Conecte Drive, OneDrive, Notion e SharePoint. Seu time pergunta, o Arquivio responde e mostra de qual documento veio.", "Ninguém sabe onde está.", "Todo mundo pergunta no chat.", "Seu time já tem as respostas.", "Falta achá-las.", "Owner, Admin e Membro."]) assert.ok(business.includes(literal), `missing: ${literal}`);
   assert.ok(business.includes('kinds={["empresa"]}'), "only the business plans on /empresas");
 });
 

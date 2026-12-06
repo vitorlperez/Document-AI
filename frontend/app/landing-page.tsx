@@ -38,7 +38,7 @@ const turns: Turn[] = [
   {
     question: "O que ficou definido para a primeira entrega?",
     answer: [["A primeira entrega inclui o ", false], ["diagnóstico de marca", true], [" e a ", false], ["proposta de posicionamento", true], [".", false]],
-    providers: ["google", "onedrive", "notion", "clickup"],
+    providers: ["google", "onedrive", "notion"],
     sources: [[CITED_FILE, "Google Drive"], ["Reunião de alinhamento", "Notion"], ["Cronograma de entregas", "OneDrive"]],
     at: { typeStart: 500, typeEnd: 2100, send: 2400, streamStart: 3600, streamEnd: 5400, sources: 5600 },
   },
@@ -66,7 +66,7 @@ const T_STATIC = 13600;
 const DEMO_TICK_MS = 50;
 
 const LIBRARY_ROWS: { name: string; provider: ProviderLogoName; label: string; kind: string }[] = [
-  { name: "Briefing de campanha", provider: "clickup", label: "ClickUp", kind: "Documento" },
+  { name: "Briefing de campanha", provider: "sharepoint", label: "SharePoint", kind: "Documento" },
   { name: "Cronograma de entregas", provider: "onedrive", label: "OneDrive", kind: "DOCX" },
   { name: CITED_FILE, provider: "google", label: "Google Drive", kind: "PDF" },
   { name: "Reunião de alinhamento", provider: "notion", label: "Notion", kind: "Página" },
@@ -76,7 +76,7 @@ const LIBRARY_ROWS: { name: string; provider: ProviderLogoName; label: string; k
 const CITED_ROW = LIBRARY_ROWS.findIndex((row) => row.name === CITED_FILE);
 const LIBRARY_TOOLS: { provider: ProviderLogoName; label: string }[] = [
   { provider: "google", label: "Google Drive" }, { provider: "onedrive", label: "OneDrive" },
-  { provider: "notion", label: "Notion" }, { provider: "clickup", label: "ClickUp" },
+  { provider: "notion", label: "Notion" }, { provider: "sharepoint", label: "SharePoint" },
 ];
 
 const progress = (t: number, from: number, to: number) => Math.min(1, Math.max(0, (t - from) / (to - from)));
@@ -226,7 +226,7 @@ function ProductPreview() {
           </div>
           <p>Pergunta de acompanhamento: {turns[1].question}</p>
           <p>Resposta do Arquivio: {answerPlain(turns[1].answer)}</p>
-          <p>Em seguida, a Biblioteca lista arquivos do Google Drive, OneDrive, Notion e ClickUp. Ao abrir {CITED_FILE}, o trecho citado na resposta aparece destacado: {CITED_EXCERPT}</p>
+          <p>Em seguida, a Biblioteca lista arquivos do Google Drive, OneDrive, Notion e SharePoint. Ao abrir {CITED_FILE}, o trecho citado na resposta aparece destacado: {CITED_EXCERPT}</p>
         </div>
 
         <div ref={stageRef} className={`landing-demo-stage${fading ? " is-fading" : ""}`} aria-hidden="true">
@@ -323,8 +323,8 @@ const questions = [
   ["O que acontece quando o teste acaba?", "A conta fica em modo de leitura: você continua entrando, vendo e baixando seus documentos, mas não adiciona arquivos, não convida pessoas e não faz novas perguntas até assinar. Nada é apagado."],
   ["Como funciona o preço da empresa?", "Um valor base mensal com as primeiras pessoas incluídas (5 no Team, 20 no Scale) e um valor por pessoa extra. Você adiciona ou remove pessoas quando quiser."],
   ["Meu time vê meus documentos pessoais?", "Não. Conta pessoal e conta de empresa são separadas. Só é compartilhado o que for conectado à conta da empresa."],
-  ["Quais ferramentas posso conectar?", "Google Drive, OneDrive, Notion, SharePoint e ClickUp, conforme o plano. Somente Owner/Admin da organização no Arquivio pode conectar fontes. No SharePoint, selecione bibliotecas de documentos de sites SharePoint e Teams com uma conta corporativa ou escolar do Microsoft 365; um administrador do Microsoft 365 pode precisar aprovar o acesso."],
-  ["O Arquivio altera meus arquivos?", "Não. Os originais continuam no Google Drive, OneDrive, Notion, SharePoint ou ClickUp. As conexões são de leitura."],
+  ["Quais ferramentas posso conectar?", "Google Drive, OneDrive, Notion e SharePoint, conforme o plano. Somente Owner/Admin da organização no Arquivio pode conectar fontes. No SharePoint, selecione bibliotecas de documentos de sites SharePoint e Teams com uma conta corporativa ou escolar do Microsoft 365; um administrador do Microsoft 365 pode precisar aprovar o acesso."],
+  ["O Arquivio altera meus arquivos?", "Não. Os originais continuam no Google Drive, OneDrive, Notion ou SharePoint. As conexões são de leitura."],
   ["Quem pode consultar os documentos?", "Todos os membros da organização podem consultar o conteúdo sincronizado. O Arquivio não reproduz as permissões originais por documento do SharePoint. Conecte apenas materiais compartilháveis com a equipe."],
   ["E se faltar informação?", "O Arquivio informa quando não encontra evidência suficiente e mostra os documentos usados em cada resposta."],
   ["Que conteúdo é compatível?", "Documentos Google, PDFs com texto, DOCX, páginas do Notion e Markdown. Imagens escaneadas, planilhas e apresentações ainda não são indexadas."],
@@ -403,7 +403,6 @@ export function LandingPage({ onLogin, onSignUp, onOpenApp = onLogin, onLogout =
             <li><ProviderLogo provider="onedrive" size={32} /><span>OneDrive</span></li>
             <li><ProviderLogo provider="notion" size={32} /><span>Notion</span></li>
             <li><ProviderLogo provider="sharepoint" size={32} /><span>SharePoint</span></li>
-            <li><ProviderLogo provider="clickup" size={32} /><span>ClickUp</span></li>
           </ul>
         </section>
 
@@ -418,7 +417,7 @@ export function LandingPage({ onLogin, onSignUp, onOpenApp = onLogin, onLogout =
         <section className="landing-process" id="como-funciona" aria-labelledby="landing-process-title"><div className="landing-container" data-reveal>
           <div className="landing-process-heading"><p className="landing-eyebrow">COMO FUNCIONA</p><h2 id="landing-process-title">Seus arquivos continuam onde estão.<br /><em>As respostas ficam mais perto.</em></h2></div>
           <div className="landing-process-grid">
-            <article><span>01</span><h3>Conecte as fontes</h3><p>Escolha materiais compartilháveis no Google Drive, OneDrive, Notion, SharePoint ou ClickUp. As conexões são de leitura e preservam os originais.</p></article>
+            <article><span>01</span><h3>Conecte as fontes</h3><p>Escolha materiais compartilháveis no Google Drive, OneDrive, Notion ou SharePoint. As conexões são de leitura e preservam os originais.</p></article>
             <article><span>02</span><h3>Aguarde a sincronização</h3><p>O Arquivio processa o conteúdo selecionado em segundo plano. A consulta considera o que já foi sincronizado e indexado.</p></article>
             <article><span>03</span><h3>Pergunte com contexto</h3><p>Defina o escopo, faça sua pergunta e confira os documentos que sustentam a resposta.</p></article>
           </div>
