@@ -165,7 +165,7 @@ class Settings(BaseSettings):
     # The sender address of every e-mail adapter is invitation_from_email (no separate smtp_from).
     # WorkOS keys are required only where the API builds its gateway (create_app), not on every Settings load.
     deployment_mode: Literal["cloud", "self_host"] = "cloud"
-    auth_provider: Literal["workos", "local"] = "workos"
+    auth_provider: Literal["workos", "local", "oidc"] = "workos"
     email_provider: Literal["resend", "smtp", "log"] = "resend"
     smtp_host: str | None = None
     smtp_port: int = Field(default=587, ge=1, le=65535)
@@ -181,14 +181,23 @@ class Settings(BaseSettings):
     # Licença enterprise (ee/license, T11): token ARQV1 assinado. Só vale em self_host e só é verificada no boot da API
     # e na resolução de plano; sem validador, para Worker/Beat/MCP/alembic carregarem Settings sem ela.
     enterprise_license: SecretStr | None = None
+    # SSO OIDC (ee/auth, T12): só com AUTH_PROVIDER=oidc em self_host. Issuer, client e licença com a feature `sso` são
+    # exigidos na fábrica (create_app), não aqui: Worker/Beat/MCP carregam Settings sem esses valores.
+    oidc_issuer: str | None = None
+    oidc_client_id: str | None = None
+    oidc_client_secret: SecretStr | None = None
+    oidc_scopes: str = "openid email profile"
+    oidc_redirect_uri: str | None = None
 
     @model_validator(mode="after")
     def validate_edition(self):
         if self.deployment_mode == "self_host" and self.billing_provider.strip().lower() not in {"", "none"}:
             raise ValueError("DEPLOYMENT_MODE=self_host requires BILLING_PROVIDER=none")
-        if self.deployment_mode == "self_host" and self.auth_provider != "local":
-            # The hosted/OIDC callback has no invitation gate or bootstrap; ee/ will register OIDC with its own.
-            raise ValueError("DEPLOYMENT_MODE=self_host requires AUTH_PROVIDER=local")
+        if self.deployment_mode == "self_host" and self.auth_provider not in {"local", "oidc"}:
+            # The hosted (WorkOS) callback has no invitation gate or bootstrap; ee/auth brings its own for OIDC.
+            raise ValueError("DEPLOYMENT_MODE=self_host requires AUTH_PROVIDER=local (or oidc with an enterprise license)")
+        if self.auth_provider == "oidc" and self.deployment_mode != "self_host":
+            raise ValueError("AUTH_PROVIDER=oidc requires DEPLOYMENT_MODE=self_host (the cloud uses WorkOS)")
         if self.deployment_mode == "self_host" and "@" not in (self.bootstrap_admin_email or ""):
             raise ValueError("DEPLOYMENT_MODE=self_host requires BOOTSTRAP_ADMIN_EMAIL (the first administrator's e-mail)")
         if self.email_provider == "smtp" and not (self.smtp_host or "").strip():

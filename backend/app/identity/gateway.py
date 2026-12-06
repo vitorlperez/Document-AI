@@ -74,4 +74,35 @@ def build_auth_gateway(settings: Settings, *, session_factory=None, email_delive
             session_factory=session_factory, email_delivery=email_delivery, app_url=settings.public_app_url or "",
             secret_key=secret_key,
         )
+    if settings.auth_provider == "oidc":
+        return _build_oidc_gateway(settings, session_factory)
     raise ValueError(f"unknown AUTH_PROVIDER: {settings.auth_provider!r}")
+
+
+def _build_oidc_gateway(settings: Settings, session_factory) -> AuthGateway:
+    """SSO OIDC (ee/auth): refuses to boot without a valid (or grace) license carrying the ``sso`` feature."""
+    from app.core.edition import current_edition
+
+    if session_factory is None:
+        raise RuntimeError("AUTH_PROVIDER=oidc requires a database session factory")
+    edition = current_edition(settings)
+    if edition.mode != "enterprise" or edition.license is None or "sso" not in edition.license.features:
+        state = edition.license_state or "absent"
+        raise RuntimeError(
+            "AUTH_PROVIDER=oidc requires a valid ENTERPRISE_LICENSE with the `sso` feature "
+            f"(license state: {state}); use AUTH_PROVIDER=local or install a license that includes SSO")
+    missing = [name for name, value in (
+        ("OIDC_ISSUER", (settings.oidc_issuer or "").strip()),
+        ("OIDC_CLIENT_ID", (settings.oidc_client_id or "").strip()),
+        ("OIDC_CLIENT_SECRET", settings.oidc_client_secret.get_secret_value().strip() if settings.oidc_client_secret else ""),
+        ("OIDC_REDIRECT_URI", (settings.oidc_redirect_uri or "").strip()),
+    ) if not value]
+    if missing:
+        raise RuntimeError(f"AUTH_PROVIDER=oidc requires {', '.join(missing)}")
+    try:
+        from ee.auth.oidc import build_oidc_gateway
+    except ModuleNotFoundError as error:
+        if error.name and error.name.split(".")[0] == "ee":
+            raise RuntimeError("AUTH_PROVIDER=oidc requires the ee package (ee/auth) in this image") from error
+        raise
+    return build_oidc_gateway(settings, session_factory, edition)
