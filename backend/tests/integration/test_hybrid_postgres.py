@@ -157,7 +157,7 @@ def _semantic_only_doc(session, tenant):
         embedding_model=EMBEDDING_MODEL))
 
 
-def test_read_only_organization_still_searches_lexically(engine):  # noqa: F811
+def test_read_only_organization_still_searches_lexically(engine, cloud_mode):  # noqa: F811
     factory = sessionmaker(bind=engine, expire_on_commit=False)
     tenant = _quota_tenant(factory, read_only=True)
     with factory.begin() as session:
@@ -166,6 +166,16 @@ def test_read_only_organization_still_searches_lexically(engine):  # noqa: F811
     assert [hit.document_id for hit in hits] == [tenant.document_id]  # quota refused: lexical only, no error
     with factory() as session:
         assert session.scalar(select(UsageRecord.quantity).where(UsageRecord.organization_id == tenant.organization_id)) is None
+
+
+def test_self_host_has_no_read_only_so_an_expired_trial_still_searches_semantically(engine, self_host_mode):  # noqa: F811
+    """Contraparte do teste acima: self_host é community (sem trial nem somente-leitura), então a cota nunca recusa."""
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    tenant = _quota_tenant(factory, read_only=True)  # a mesma organização com trial vencido
+    with factory.begin() as session:
+        _semantic_only_doc(session, tenant)
+    hits = _hybrid_search(factory, tenant, "aluguel")
+    assert len(hits) == 2  # lexical + semantic-only: o lado semântico respondeu
 
 
 def test_quota_row_held_by_another_transaction_falls_back_to_lexical_fast(engine):  # noqa: F811

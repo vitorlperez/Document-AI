@@ -1,4 +1,6 @@
 import os
+import secrets
+from collections.abc import Iterator
 
 import pytest
 
@@ -27,6 +29,50 @@ def test_database_url() -> str:
     if not database_url.startswith(("postgresql://", "postgresql+psycopg://")):
         pytest.fail("TEST_DATABASE_URL must point to PostgreSQL")
     return database_url
+
+
+# Variáveis que decidem o modo de implantação. Os fixtures abaixo as fixam por inteiro (as que não se aplicam saem do
+# ambiente), de modo que o resultado não depende do shell que roda a suíte nem da ordem dos testes.
+_MODE_ENV = ("DEPLOYMENT_MODE", "AUTH_PROVIDER", "BILLING_PROVIDER", "BOOTSTRAP_ADMIN_EMAIL", "SECRET_KEY")
+
+
+def _apply_mode_env(**values: str) -> Iterator[None]:
+    """Fixa o ambiente de modo e limpa o cache de ``get_settings()`` na entrada e na saída.
+
+    Os guards de serviço leem ``get_settings()`` (cacheado), não ``app.state.settings``; sem o ``cache_clear`` o primeiro
+    modo construído vazaria para o resto do processo.
+    """
+    from app.core.config import get_settings
+
+    with pytest.MonkeyPatch.context() as patch:
+        for name in _MODE_ENV:
+            patch.delenv(name, raising=False)
+        for name, value in values.items():
+            patch.setenv(name, value)
+        get_settings.cache_clear()
+        try:
+            yield
+        finally:
+            get_settings.cache_clear()
+    get_settings.cache_clear()  # o ambiente original já voltou: a próxima leitura reconstrói a partir dele
+
+
+@pytest.fixture()
+def cloud_mode() -> Iterator[None]:
+    """``DEPLOYMENT_MODE=cloud`` explícito: criação livre de organização, trial/somente-leitura e cobrança."""
+    yield from _apply_mode_env(DEPLOYMENT_MODE="cloud")
+
+
+@pytest.fixture()
+def self_host_mode() -> Iterator[None]:
+    """``DEPLOYMENT_MODE=self_host`` explícito (edição community, só por convite). A SECRET_KEY nasce aqui, por teste."""
+    yield from _apply_mode_env(
+        DEPLOYMENT_MODE="self_host",
+        AUTH_PROVIDER="local",
+        BILLING_PROVIDER="none",
+        BOOTSTRAP_ADMIN_EMAIL="admin@example.test",
+        SECRET_KEY=secrets.token_urlsafe(32),
+    )
 
 
 @pytest.fixture(autouse=True, scope="session")
