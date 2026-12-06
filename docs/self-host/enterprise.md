@@ -84,7 +84,7 @@ Microsoft Entra ID. SAML e SCIM não fazem parte.
 | `OIDC_CLIENT_SECRET` | sim | segredo do cliente (nunca é logado) |
 | `OIDC_REDIRECT_URI` | sim | `<PUBLIC_APP_URL>/api/auth/callback`, igual ao cadastrado no IdP |
 | `OIDC_SCOPES` | não | padrão `openid email profile` |
-| `OIDC_ALLOWED_DOMAINS` | não | domínios permitidos, separados por vírgula (ex.: `acme.com,acme.co`). Só entra quem tem `hd` (Google) ou e-mail verificado num desses domínios. Vazio = sem restrição |
+| `OIDC_ALLOWED_DOMAINS` | não | domínios permitidos, separados por vírgula (ex.: `acme.com,acme.co`). **Google** (`OIDC_ISSUER=https://accounts.google.com`): só entra quem tem o claim `hd` (domínio Workspace) num desses domínios; o domínio do e-mail sozinho **não** vale. **Outros IdPs** (Entra, Keycloak…): vale o domínio do e-mail verificado (`email_verified` ou `xms_edov`). Vazio = sem restrição |
 | `SECRET_KEY` | sim | ao menos 32 bytes (`openssl rand -base64 48`) |
 | `ENTERPRISE_LICENSE` | sim | token com a feature `sso` |
 
@@ -120,9 +120,12 @@ Ponha `OIDC_ISSUER`, `OIDC_CLIENT_ID` e `OIDC_CLIENT_SECRET` no `.env`, rode `do
 ### Google Workspace
 
 1. No Google Cloud Console, em **APIs e serviços → Tela de consentimento OAuth**, escolha tipo **Interno** (só contas do seu
-   domínio Workspace). **Atenção:** com o tipo **Externo**, qualquer conta Google com e-mail verificado (inclusive uma conta
-   pessoal criada com um endereço corporativo) consegue autenticar no Google, e o `OIDC_ISSUER` é o mesmo para todas elas.
-   Se não puder usar "Interno", defina `OIDC_ALLOWED_DOMAINS=<seu-dominio>` para a API recusar contas fora do domínio.
+   domínio Workspace). É isto que realmente restringe o login ao seu domínio: **use "Interno"**. Com o tipo **Externo**,
+   qualquer conta Google com e-mail verificado autentica (inclusive uma conta pessoal criada com um endereço corporativo,
+   que o Google marca como `email_verified=true` sem ser dona do domínio), e o `OIDC_ISSUER` é o mesmo para todas elas.
+   `OIDC_ALLOWED_DOMAINS=<seu-dominio>` é uma segunda barreira: no Google ela exige o `hd` do token, que só contas do seu
+   Workspace trazem. Ela não substitui o "Interno"; e como o vínculo por e-mail continua exigindo convite ou conta
+   existente, remova rapidamente a conta (Membership) de quem sai da empresa.
 2. Em **Credenciais → Criar credenciais → ID do cliente OAuth**, tipo **Aplicativo da Web**, com o URI de redirecionamento
    `<PUBLIC_APP_URL>/api/auth/callback`. Copie o ID e o segredo para `OIDC_CLIENT_ID` e `OIDC_CLIENT_SECRET`.
 3. `OIDC_ISSUER=https://accounts.google.com`. O Google emite `email_verified`, então o vínculo por e-mail funciona sem
@@ -135,4 +138,4 @@ Ponha `OIDC_ISSUER`, `OIDC_CLIENT_ID` e `OIDC_CLIENT_SECRET` no `.env`, rode `do
 | A API não sobe: `requires a valid ENTERPRISE_LICENSE with the sso feature` | licença ausente, vencida além da carência, sem `sso` ou `ee/` fora da imagem |
 | A API não sobe: `requires OIDC_…` ou `https:// OIDC_ISSUER` | variável faltando ou emissor sem https |
 | Volta ao login com `auth_error=rejected` | pessoa sem convite/conta, e-mail não verificado (Entra sem `xms_edov`), e-mail duplicado ou `id_token` inválido; veja o log `document_intelligence.auth.oidc` |
-| `auth_error=unavailable` (ao clicar em "Entrar com SSO" ou na volta do IdP) | IdP ou JWKS inacessível ou com resposta inválida, discovery com `issuer` diferente do configurado ou com endpoint `http://`, ou licença vencida além da carência |
+| `auth_error=unavailable` (ao clicar em "Entrar com SSO" ou na volta do IdP) | IdP ou JWKS inacessível ou com resposta inválida, discovery com `issuer` diferente do configurado ou com endpoint `http://`, ou licença vencida além da carência. A causa exata sai no log `document_intelligence.auth` (`auth login unavailable: …` / `auth callback exchange unavailable: …`) |
