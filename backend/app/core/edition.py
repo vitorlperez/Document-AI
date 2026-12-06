@@ -59,6 +59,17 @@ def load_edition(token: object, *, now: date | datetime | None = None) -> Editio
     return EditionInfo("community", None, status.state, status.error or status.state)
 
 
+def load_oidc_gateway_builder():
+    """Único ponto em que o núcleo importa ``ee.auth`` (SSO OIDC); sem o pacote, o boot recusa com mensagem clara."""
+    try:
+        from ee.auth.oidc import build_oidc_gateway
+    except ModuleNotFoundError as exc:
+        if exc.name is not None and exc.name.split(".")[0] == "ee":
+            raise RuntimeError("AUTH_PROVIDER=oidc requires the ee package (ee/auth) in this image") from exc
+        raise
+    return build_oidc_gateway
+
+
 _CACHE: dict[tuple[str, date], EditionInfo] = {}
 
 

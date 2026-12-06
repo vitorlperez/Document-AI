@@ -83,7 +83,7 @@ def build_auth_gateway(settings: Settings, *, session_factory=None, email_delive
 
 def _build_oidc_gateway(settings: Settings, session_factory) -> AuthGateway:
     """SSO OIDC (ee/auth): refuses to boot without a valid (or grace) license carrying the ``sso`` feature."""
-    from app.core.edition import current_edition
+    from app.core.edition import current_edition, load_oidc_gateway_builder
 
     if session_factory is None:
         raise RuntimeError("AUTH_PROVIDER=oidc requires a database session factory")
@@ -101,10 +101,4 @@ def _build_oidc_gateway(settings: Settings, session_factory) -> AuthGateway:
     ) if not value]
     if missing:
         raise RuntimeError(f"AUTH_PROVIDER=oidc requires {', '.join(missing)}")
-    try:
-        from ee.auth.oidc import build_oidc_gateway
-    except ModuleNotFoundError as error:
-        if error.name and error.name.split(".")[0] == "ee":
-            raise RuntimeError("AUTH_PROVIDER=oidc requires the ee package (ee/auth) in this image") from error
-        raise
-    return build_oidc_gateway(settings, session_factory, edition)
+    return load_oidc_gateway_builder()(settings, session_factory, edition)

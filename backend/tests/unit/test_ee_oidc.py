@@ -481,3 +481,16 @@ def test_boot_without_license_refuses_but_settings_still_load(monkeypatch, facto
     settings = _settings(monkeypatch).model_copy(update={"enterprise_license": None})
     with pytest.raises(RuntimeError, match="license state: absent"):
         build_auth_gateway(settings, session_factory=factory)
+
+
+def test_boot_without_the_ee_package_refuses_with_a_clear_message(monkeypatch, factory):
+    import sys
+
+    from app.identity.gateway import build_auth_gateway
+
+    settings = _settings(monkeypatch)
+    for name in [n for n in sys.modules if n == "ee.auth" or n.startswith("ee.auth.")]:
+        monkeypatch.delitem(sys.modules, name)
+    monkeypatch.setitem(sys.modules, "ee.auth", None)  # import falha como se o pacote não estivesse na imagem
+    with pytest.raises(RuntimeError, match="requires ee/auth|requires the ee package"):
+        build_auth_gateway(settings, session_factory=factory)
