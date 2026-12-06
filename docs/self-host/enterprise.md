@@ -56,8 +56,11 @@ Microsoft Entra ID. SAML e SCIM não fazem parte.
 
 - O `id_token` só é aceito com assinatura válida (JWKS do IdP) e `iss`, `aud`, `azp`, `nonce` e `exp` corretos; `alg=none`
   e HS256 são recusados.
-- O verifier PKCE e o `nonce` são derivados (HMAC-SHA256) da `SECRET_KEY` e do `state` do login, sem cookie extra. Trocar a
-  `SECRET_KEY` só invalida logins em andamento; sessões e vínculos de conta continuam valendo.
+- **PKCE, `state` e `nonce` presos ao navegador:** o cookie httponly de login (uso único, 10 min) guarda um segredo `R` que
+  nunca vai ao IdP. O IdP recebe só `state = HMAC-SHA256(SECRET_KEY, "oidc-state|"+R)`; o verifier PKCE (S256) e o `nonce`
+  saem de HMACs de `R`. Quem copia `code` + `state` da URL (log de proxy, histórico) não resgata o `code` sem esse cookie
+  (RFC 9700 §2.1.1). Não há cookie extra. Trocar a `SECRET_KEY` só invalida logins em andamento; sessões e vínculos de conta
+  continuam valendo.
 - **Quem entra:** quem já tem conta, quem tem convite pendente e o `BOOTSTRAP_ADMIN_EMAIL` (primeiro administrador). Qualquer
   outra pessoa autenticada no IdP é recusada (`auth_error=rejected`) e **nenhuma conta é criada**.
 - **Vínculo de conta:** na primeira entrada, o `sub` do IdP é vinculado à conta com o mesmo e-mail, desde que o IdP afirme que o
@@ -81,6 +84,7 @@ Microsoft Entra ID. SAML e SCIM não fazem parte.
 | `OIDC_CLIENT_SECRET` | sim | segredo do cliente (nunca é logado) |
 | `OIDC_REDIRECT_URI` | sim | `<PUBLIC_APP_URL>/api/auth/callback`, igual ao cadastrado no IdP |
 | `OIDC_SCOPES` | não | padrão `openid email profile` |
+| `OIDC_ALLOWED_DOMAINS` | não | domínios permitidos, separados por vírgula (ex.: `acme.com,acme.co`). Só entra quem tem `hd` (Google) ou e-mail verificado num desses domínios. Vazio = sem restrição |
 | `SECRET_KEY` | sim | ao menos 32 bytes (`openssl rand -base64 48`) |
 | `ENTERPRISE_LICENSE` | sim | token com a feature `sso` |
 
@@ -116,7 +120,9 @@ Ponha `OIDC_ISSUER`, `OIDC_CLIENT_ID` e `OIDC_CLIENT_SECRET` no `.env`, rode `do
 ### Google Workspace
 
 1. No Google Cloud Console, em **APIs e serviços → Tela de consentimento OAuth**, escolha tipo **Interno** (só contas do seu
-   domínio Workspace).
+   domínio Workspace). **Atenção:** com o tipo **Externo**, qualquer conta Google com e-mail verificado (inclusive uma conta
+   pessoal criada com um endereço corporativo) consegue autenticar no Google, e o `OIDC_ISSUER` é o mesmo para todas elas.
+   Se não puder usar "Interno", defina `OIDC_ALLOWED_DOMAINS=<seu-dominio>` para a API recusar contas fora do domínio.
 2. Em **Credenciais → Criar credenciais → ID do cliente OAuth**, tipo **Aplicativo da Web**, com o URI de redirecionamento
    `<PUBLIC_APP_URL>/api/auth/callback`. Copie o ID e o segredo para `OIDC_CLIENT_ID` e `OIDC_CLIENT_SECRET`.
 3. `OIDC_ISSUER=https://accounts.google.com`. O Google emite `email_verified`, então o vínculo por e-mail funciona sem
@@ -129,4 +135,4 @@ Ponha `OIDC_ISSUER`, `OIDC_CLIENT_ID` e `OIDC_CLIENT_SECRET` no `.env`, rode `do
 | A API não sobe: `requires a valid ENTERPRISE_LICENSE with the sso feature` | licença ausente, vencida além da carência, sem `sso` ou `ee/` fora da imagem |
 | A API não sobe: `requires OIDC_…` ou `https:// OIDC_ISSUER` | variável faltando ou emissor sem https |
 | Volta ao login com `auth_error=rejected` | pessoa sem convite/conta, e-mail não verificado (Entra sem `xms_edov`), e-mail duplicado ou `id_token` inválido; veja o log `document_intelligence.auth.oidc` |
-| `auth_error=unavailable` | IdP inacessível, discovery com `issuer` diferente do configurado, ou licença vencida |
+| `auth_error=unavailable` (ao clicar em "Entrar com SSO" ou na volta do IdP) | IdP ou JWKS inacessível ou com resposta inválida, discovery com `issuer` diferente do configurado ou com endpoint `http://`, ou licença vencida além da carência |
