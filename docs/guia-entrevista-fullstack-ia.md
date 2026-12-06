@@ -634,6 +634,8 @@ Existe exceção de escrita: criar tarefa a partir de resposta persistida, após
 
 **Por quê:** uma chamada pode ter criado a tarefa mesmo sem a resposta chegar. Repetir o POST pode duplicar o efeito. É um problema de sistemas distribuídos, não só de tratar erro HTTP.
 
+> **Removido em 2026-12-05:** a escrita no ClickUp saiu do produto; esta seção fica como histórico.
+
 Fonte: [ADR-0020](../specs/adr/ADR-0020-clickup-create-task-from-answer.md).
 
 ### 8.7. Decisões específicas que rendem follow-ups
@@ -642,7 +644,7 @@ Fonte: [ADR-0020](../specs/adr/ADR-0020-clickup-create-task-from-answer.md).
 
 **SharePoint:** provider separado, autoridade `organizations`, acesso delegado com `Sites.Read.All`, seleção de bibliotecas/pastas e ID composto por drive/item. O ID composto evita colisão entre itens de bibliotecas diferentes. A ADR registra `Sites.Selected` e validações reais de tenant como evolução/gates; não diga que toda permissão é a mínima possível ou que o piloto foi comprovado. Fonte: [ADR-0016](../specs/adr/ADR-0016-sharepoint-connector.md).
 
-**ClickUp:** um documento por tarefa favorece citação precisa; Docs têm tratamento próprio. Tarefas fechadas ficam fora por padrão para controlar ruído e custo. O incremental usa checkpoint e filtro de atualização com margem, não um feed completo de deleções. Rodadas completas reconciliam itens que sumiram; logo uma exclusão remota pode não aparecer imediatamente no índice. Comentários/anexos/checklists não equivalem a conteúdo integralmente ingerido. Fonte: [ADR-0019](../specs/adr/ADR-0019-clickup-connector.md).
+**ClickUp:** um documento por tarefa favorece citação precisa; Docs têm tratamento próprio. Tarefas fechadas ficam fora por padrão para controlar ruído e custo. O incremental usa checkpoint e filtro de atualização com margem, não um feed completo de deleções. Rodadas completas reconciliam itens que sumiram; logo uma exclusão remota pode não aparecer imediatamente no índice. Comentários/anexos/checklists não equivalem a conteúdo integralmente ingerido. Fonte: [ADR-0019](../specs/adr/ADR-0019-clickup-connector.md). *(Conector removido em 2026-12-05; mantido como histórico.)*
 
 **Cuidado com defaults versus decisões de rollout:** a ADR do ClickUp registra uma decisão de elevar documentos ativos para 1.500 em um cenário, enquanto settings/Compose mantêm default 500. O valor efetivo depende do ambiente; o arquivo de configuração do projeto não prova que a alteração operacional foi aplicada.
 
@@ -1264,7 +1266,7 @@ Os links são relativos a este arquivo. Prefira os símbolos indicados: linhas p
 - [MCP tools](../backend/app/mcp_server/tools.py): as três ferramentas de leitura.
 - [autenticação MCP](../backend/app/mcp_server/auth.py): validação do token de acesso.
 - [ameaças RAG](seguranca/prompt-injection-rag.md): modelo de risco.
-- [ADR ClickUp](../specs/adr/ADR-0020-clickup-create-task-from-answer.md): escrita humana/idempotência.
+- [ADR ClickUp](../specs/adr/ADR-0020-clickup-create-task-from-answer.md): escrita humana/idempotência (removido em 2026-12-05; histórico).
 
 ### Frontend e operação
 

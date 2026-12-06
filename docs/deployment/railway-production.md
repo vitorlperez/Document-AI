@@ -48,6 +48,7 @@ MICROSOFT_SHAREPOINT_REDIRECT_URI=https://app.seudominio.com/api/data-sources/sh
 NOTION_OAUTH_CLIENT_ID=<client id>
 NOTION_OAUTH_CLIENT_SECRET=<segredo>
 NOTION_OAUTH_REDIRECT_URI=https://app.seudominio.com/api/data-sources/notion/oauth/callback
+# CLICKUP_*: o ClickUp saiu do produto, mas Settings ainda valida essas variáveis (core/config.py) até a esteira F. Se remover, remova TODAS (CLICKUP_OAUTH_CLIENT_ID sem CLICKUP_TOKEN_ENCRYPTION_KEY derruba o boot).
 ACTIVE_DOCUMENT_LIMIT=3000   # API e Worker; padrão do código é 3000; omita para usar o padrão
 # opcional: API_DOCS_ENABLED=true reabre /docs, /redoc e /openapi.json (todas as rotas, inclusive privadas); sem ela ficam fechados com ENVIRONMENT=production
 ```
