@@ -4,7 +4,7 @@
 
 - **Arquivos:** Google Drive e OneDrive estão ativos; Dropbox permanece futuro.
 - **Documentação:** Notion está ativo; GitHub Markdown, GitLab e Confluence permanecem futuros.
-- **Projetos:** ClickUp está ativo (tarefas e Docs, leitura; ADR-0019) e permite uma escrita pontual: criar tarefa a partir de uma resposta, por ação humana aprovada e fora do agente/MCP (ADR-0020).
+- **Projetos:** o ClickUp saiu do produto em 2026-12-05 (ADR-0019 e ADR-0020 substituídas).
 - **Comunicação:** Slack, Microsoft Teams e outras fontes de decisões da equipe.
 
 Integrações futuras podem aparecer como "Em breve", mas somente fontes com adapter e fluxo OAuth implementados devem permitir conexão.
@@ -37,7 +37,6 @@ O produto atual concluiu essa sequência para OneDrive; a lista é mantida como 
 | Google Drive | Docs (export TXT), PDF, DOCX, Markdown, TXT, CSV, XLSX, PPTX, Sheets (export XLSX), Slides (export PPTX) |
 | OneDrive | PDF, DOCX, Markdown, TXT, CSV, XLSX, PPTX |
 | Notion | Markdown do adapter existente |
-| ClickUp | Markdown: uma tarefa ou um Doc por documento (sem comentários nem anexos); escrita só "Criar tarefa a partir da resposta" (ADR-0020) |
 
 Todos os formatos acima são indexados por padrão (a flag `NEW_FORMATS_ENABLED` foi removida na M55; o registry de `extraction/__init__.py` é a única fonte de elegibilidade). `ACTIVE_DOCUMENT_LIMIT` tem default 3000 (`MONTHLY_LIMIT_*` também vêm de `Settings`).
 Extração limita bytes a 100 MiB por arquivo (`MAX_FILE_BYTES`) e, para XLSX/PPTX, 40 MiB (`MAX_OOXML_BYTES`; ZIP descomprimido 120 MiB e razão 200, checado antes de abrir o contêiner), texto a 600.000 caracteres **lidos** (planilhas e apresentações param de ler ao esgotar o orçamento, não só ao gravar) e chunks a 2.000 por documento. Apresentações: até 400 slides. Planilhas: 20 abas, 5.000 linhas/aba, 60 colunas, 2.000 caracteres/célula; cada bloco carrega cabeçalhos e número das linhas. Abas ocultas são ignoradas; linhas/colunas ocultas são incluídas; fórmulas usam o valor em cache, sem calcular fórmulas. Slides preservam número e título; notas do orador são rotuladas separadamente. Imagens, macros, gráficos e formatos legados continuam fora do escopo.
