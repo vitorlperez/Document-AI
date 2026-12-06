@@ -352,9 +352,11 @@ def login(
             screen_hint=screen_hint,
             max_age=0 if force_reauthentication else None,
         )
-    except AuthenticationUnavailable:
+    except AuthenticationUnavailable as error:
         # Browser navigation (the "Entrar com SSO" button): never raw JSON, same mapped reason as the callback.
-        auth_logger.warning("auth login unavailable", extra={"reason": "unavailable"})
+        # AuthenticationUnavailable messages are fixed strings (no secrets), so the cause is safe to log for the operator.
+        # It goes in the message: JsonFormatter only serializes an allow-list of `extra` fields.
+        auth_logger.warning("auth login unavailable: %s", error, extra={"reason": "unavailable"})
         return _login_error_redirect(request, "unavailable")
     response = RedirectResponse(authorization_url, status_code=status.HTTP_302_FOUND)
     response.set_cookie(
@@ -437,8 +439,8 @@ def callback(
     except AuthenticationRejected:
         auth_logger.warning("auth callback code rejected", extra={"reason": "rejected"})
         return _login_error_redirect(request, "rejected")
-    except AuthenticationUnavailable:
-        auth_logger.warning("auth callback exchange unavailable", extra={"reason": "unavailable"})
+    except AuthenticationUnavailable as unavailable:
+        auth_logger.warning("auth callback exchange unavailable: %s", unavailable, extra={"reason": "unavailable"})
         return _login_error_redirect(request, "unavailable")
     if isinstance(identity, PendingEmailVerification):
         return _login_error_redirect(request, "verification_required")

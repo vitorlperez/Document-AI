@@ -610,15 +610,14 @@ def test_discovery_with_an_http_localhost_endpoint_is_accepted_outside_productio
 
 @pytest.mark.parametrize(("allowed", "over", "accepted"), [
     ((), {}, True),
-    (("example.com",), {}, True),  # domínio do e-mail verificado
+    (("example.com",), {}, True),  # fora do Google: domínio do e-mail verificado
     (("EXAMPLE.com",), {}, True),  # caixa não importa
     (("acme.com",), {}, False),
-    (("acme.com",), {"hd": "acme.com", "email": "ana@example.com"}, True),  # hd do Google
-    (("acme.com",), {"hd": "outro.com"}, False),
+    (("acme.com",), {"hd": "acme.com", "email": "ana@example.com"}, False),  # fora do Google o hd é ignorado
     (("example.com",), {"email_verified": False}, False),  # e-mail não verificado não prova o domínio
     (("example.com",), {"email": "ana@sub.example.com"}, False),  # subdomínio não é o domínio
 ])
-def test_allowed_domains_check_hd_or_the_verified_email_domain(idp, factory, allowed, over, accepted):
+def test_allowed_domains_outside_google_check_the_verified_email_domain(idp, factory, allowed, over, accepted):
     gateway = make_gateway(idp, factory, allowed_domains=allowed)
     add_invitation(factory, over.get("email", "ana@example.com"))
     if accepted:
@@ -626,6 +625,30 @@ def test_allowed_domains_check_hd_or_the_verified_email_domain(idp, factory, all
     else:
         with pytest.raises(AuthenticationRejected):
             login(gateway, idp, **over)
+        assert count(factory, AuthIdentity) == 0
+
+
+GOOGLE = "https://accounts.google.com"
+
+
+@pytest.mark.parametrize(("allowed", "over", "accepted"), [
+    (("acme.com",), {"hd": "acme.com"}, True),
+    (("acme.com",), {"hd": "ACME.com"}, True),
+    (("acme.com",), {}, False),  # e-mail @acme.com verificado, sem hd: conta Google pessoal com endereço corporativo
+    (("acme.com",), {"hd": "outro.com"}, False),
+    (("acme.com",), {"hd": ["acme.com"]}, False),  # hd precisa ser string
+    ((), {}, True),  # sem OIDC_ALLOWED_DOMAINS não há restrição
+])
+def test_allowed_domains_with_the_google_issuer_require_hd(idp, factory, allowed, over, accepted):
+    idp.discovery_issuer = GOOGLE
+    gateway = make_gateway(idp, factory, issuer=GOOGLE, allowed_domains=allowed)
+    add_invitation(factory, "ana@acme.com")
+    claims = {"iss": GOOGLE, "email": "ana@acme.com", "email_verified": True, **over}
+    if accepted:
+        assert login(gateway, idp, **claims).provider == "oidc"
+    else:
+        with pytest.raises(AuthenticationRejected):
+            login(gateway, idp, **claims)
         assert count(factory, AuthIdentity) == 0
 
 

@@ -1,3 +1,4 @@
+import contextlib
 import importlib
 from collections.abc import Generator
 from datetime import UTC, datetime, timedelta
@@ -1014,6 +1015,22 @@ def test_oidc_gateway_receives_the_cookie_secret_not_the_url_state(oidc_api) -> 
     assert idp.token_requests[0]["code_verifier"] == gateway.code_verifier(secret) != gateway.code_verifier(gateway.login_state(secret))
 
 
+@contextlib.contextmanager
+def _auth_log_messages():
+    """O logger `document_intelligence` não propaga (caplog não vê): pendura um handler no logger de auth."""
+    import logging
+
+    messages: list[str] = []
+    handler = logging.Handler()
+    handler.emit = lambda record: messages.append(record.getMessage())  # type: ignore[method-assign]
+    logger = logging.getLogger("document_intelligence.auth")
+    logger.addHandler(handler)
+    try:
+        yield messages
+    finally:
+        logger.removeHandler(handler)
+
+
 class _UnavailableGateway(FakeAuthGateway):
     def authorization_url(self, *, state: str, screen_hint: str | None = None, max_age: int | None = None) -> str:
         raise AuthenticationUnavailable("license expired or IdP down")
@@ -1034,5 +1051,18 @@ def test_oidc_login_with_an_expired_license_redirects_with_unavailable(oidc_api)
     from tests.unit.test_ee_oidc import make_gateway
 
     client.app.state.auth_gateway = make_gateway(idp, factory, edition_check=lambda: False)
-    response = client.get("/auth/login", follow_redirects=False)
+    with _auth_log_messages() as messages:
+        response = client.get("/auth/login", follow_redirects=False)
     assert response.status_code == 302 and response.headers["location"].endswith("/login?auth_error=unavailable")
+    # causa fixa (sem segredo) na mensagem, que é o que o JsonFormatter serializa
+    assert "auth login unavailable: SSO requires a valid enterprise license with the `sso` feature" in messages
+
+
+def test_oidc_callback_logs_the_cause_of_unavailable(oidc_api) -> None:
+    client, factory, gateway, idp, _ = oidc_api
+    _invite(factory, "ana@example.com")
+    idp.token_status = 503
+    with _auth_log_messages() as messages:
+        _, response = _oidc_login(client, gateway, idp)
+    assert response.headers["location"].endswith("/login?auth_error=unavailable")
+    assert "auth callback exchange unavailable: identity provider is unavailable" in messages

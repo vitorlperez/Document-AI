@@ -10,7 +10,7 @@ O ``id_token`` é validado por assinatura (JWKS), ``iss``, ``aud``, ``azp``, ``n
 * **Vínculo de conta:** ``AuthIdentity("oidc", sub)`` existente vence; senão vincula-se a um único User com o mesmo e-mail,
   desde que verificado (``email_verified`` ou ``xms_edov`` do Entra). Sem User, só entra quem tem convite pendente ou é o
   ``BOOTSTRAP_ADMIN_EMAIL``; qualquer outro é recusado sem deixar User órfão.
-* **Domínios:** ``OIDC_ALLOWED_DOMAINS`` (opcional) restringe o login ao ``hd`` do Google ou ao domínio do e-mail.
+* **Domínios:** ``OIDC_ALLOWED_DOMAINS`` (opcional): no Google exige ``hd``; nos demais IdPs, o domínio do e-mail verificado.
 * **Licença:** conferida no boot (fábrica) e a cada ``authorization_url``/``exchange_code``.
 * **Discovery preguiçoso:** o boot não usa a rede; discovery e JWKS são buscados no primeiro login e ficam em cache.
 """
@@ -50,6 +50,7 @@ CLOCK_LEEWAY_SECONDS = 60
 DISCOVERY_TTL_SECONDS = 3600
 HTTP_TIMEOUT_SECONDS = 5.0
 MAX_SUBJECT_LENGTH = 255
+GOOGLE_ISSUER = "https://accounts.google.com"
 _NOT_SUPPORTED = "password login is not available with AUTH_PROVIDER=oidc"
 _REJECTED = "Não foi possível autenticar. Confira os dados e tente novamente."
 
@@ -258,15 +259,23 @@ class OIDCAuthGateway:
         return claims
 
     def _check_domain(self, claims: dict) -> None:
-        """``OIDC_ALLOWED_DOMAINS``: ``hd`` (Google) ou domínio do e-mail verificado; vazio = sem restrição."""
+        """``OIDC_ALLOWED_DOMAINS`` (vazio = sem restrição).
+
+        * Issuer do Google: só vale o ``hd`` (domínio Workspace, assinado pelo Google). O domínio do e-mail não prova
+          nada, porque uma conta Google pessoal pode usar um endereço corporativo com ``email_verified=true``.
+        * Outros issuers (Entra, Keycloak…): vale o domínio do e-mail verificado (``email_verified``/``xms_edov``); o
+          claim ``hd`` é ignorado, pois nada garante que o IdP o controle.
+        """
         if not self._allowed_domains:
             return
-        hosted_domain = claims.get("hd")
-        email = claims.get("email")
-        email_domain = email.rsplit("@", 1)[1].strip().lower() if isinstance(email, str) and "@" in email else None
-        allowed = (isinstance(hosted_domain, str) and hosted_domain.strip().lower() in self._allowed_domains) or (
-            email_domain in self._allowed_domains
-            and (_truthy(claims.get("email_verified")) or _truthy(claims.get("xms_edov"))))
+        if self.issuer.rstrip("/") == GOOGLE_ISSUER:
+            hosted_domain = claims.get("hd")
+            allowed = isinstance(hosted_domain, str) and hosted_domain.strip().lower() in self._allowed_domains
+        else:
+            email = claims.get("email")
+            email_domain = email.rsplit("@", 1)[1].strip().lower() if isinstance(email, str) and "@" in email else None
+            allowed = email_domain in self._allowed_domains and (
+                _truthy(claims.get("email_verified")) or _truthy(claims.get("xms_edov")))
         if not allowed:
             logger.warning("oidc login refused: domain not allowed")
             raise AuthenticationRejected(_REJECTED)
