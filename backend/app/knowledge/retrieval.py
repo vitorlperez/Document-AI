@@ -266,4 +266,6 @@ class RetrievalService:
             )
             for document, provider in rows[:limit]
         ]
+        if not listings and after is None and selection.document_ids is not None:
+            return None  # a key restricted to nodes sees only folders that hold one of them (as list_sources)
         return listings, len(rows) > limit

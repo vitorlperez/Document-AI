@@ -69,3 +69,51 @@ def test_search_still_finds_chunks_the_backfill_has_not_reached(engine):  # noqa
         connection.execute(text("UPDATE document_chunks SET search_vector_v2 = NULL"))
     assert [hit.document_id for hit in _search(factory, tenant, "aurora")] == [tenant.document_id]
     assert _search(factory, tenant, "'; drop table x; -- & | :*") == []
+
+
+def test_filters_and_pagination_on_real_postgres(engine):  # noqa: F811
+    """provider / modified_after (NULL leaves) narrow lexical + vector sides; list_documents pages by (name, id)."""
+    from datetime import UTC, datetime
+
+    from app.knowledge.hybrid import HybridRetriever
+    from app.knowledge.retrieval import SearchFilters
+    from app.mcp_server import tools
+
+    class Embedder:
+        def embed(self, *, texts):
+            return [[1.0] + [0.0] * 1535 for _ in texts]
+
+    class FreeMeter:
+        def charge(self, *, scope, tokens):
+            return None
+
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    a = seed_tenant(factory, "Flt", "Aurora sem data")
+    with factory.begin() as session:
+        for index, modified in enumerate((datetime(2026, 6, 1, tzinfo=UTC), datetime(2020, 1, 1, tzinfo=UTC))):
+            document = Document(
+                organization_id=a.organization_id, workspace_folder_id=a.folder_id, external_file_id=f"f{index}",
+                name=f"f{index}.pdf", mime_type="application/pdf", source_url=f"https://drive.example.test/f{index}",
+                content_hash="c" * 64, processing_version="v1", index_status="indexed", modified_at=modified)
+            session.add(document)
+            session.flush()
+            session.add(DocumentChunk(
+                organization_id=a.organization_id, workspace_folder_id=a.folder_id, document_id=document.id,
+                position=0, text="Aurora", search_text="aurora", embedding=[1.0] + [0.0] * 1535,
+                embedding_model=EMBEDDING_MODEL))
+    principal = Principal(a.organization_id, a.user_id, "mcp", ALL_SCOPES)
+    with factory() as session:
+        selection = ScopedAccess(session, principal).selection(None)
+        retriever = HybridRetriever(session, Embedder(), meter=FreeMeter())
+
+        def search(**filters):
+            return retriever.search(scope=principal.scope, user_id=a.user_id, query="Aurora", selection=selection,
+                                    filters=SearchFilters(**filters))
+
+        assert len(search()) == 3
+        assert [h.title for h in search(modified_after=datetime(2026, 1, 1, tzinfo=UTC))] == ["f0.pdf"]
+        assert len(search(provider="google_drive")) == 3 and search(provider="sharepoint") == []
+        first = tools.run_list_documents(session, Principal(a.organization_id, a.user_id, "mcp", ALL_SCOPES),
+                                         str(a.folder_id))
+        assert [d["title"] for d in first["documents"]] == sorted(d["title"] for d in first["documents"])
+        assert first["next_cursor"] is None and len(first["documents"]) == 3
