@@ -37,7 +37,6 @@ OPENAI_API_KEY=<segredo>
 GOOGLE_TOKEN_ENCRYPTION_KEY=<chave Fernet estável>
 MICROSOFT_TOKEN_ENCRYPTION_KEY=<chave Fernet estável>
 NOTION_TOKEN_ENCRYPTION_KEY=<chave Fernet estável>
-CLICKUP_TOKEN_ENCRYPTION_KEY=<chave Fernet estável>
 GOOGLE_OAUTH_CLIENT_ID=<client id>
 GOOGLE_OAUTH_CLIENT_SECRET=<segredo>
 GOOGLE_OAUTH_REDIRECT_URI=https://app.seudominio.com/api/data-sources/google/oauth/callback
@@ -49,11 +48,8 @@ MICROSOFT_SHAREPOINT_REDIRECT_URI=https://app.seudominio.com/api/data-sources/sh
 NOTION_OAUTH_CLIENT_ID=<client id>
 NOTION_OAUTH_CLIENT_SECRET=<segredo>
 NOTION_OAUTH_REDIRECT_URI=https://app.seudominio.com/api/data-sources/notion/oauth/callback
-ACTIVE_DOCUMENT_LIMIT=3000   # API e Worker; padrão do código é 3000 (ver docs/integracoes/clickup-runbook.md §2); omita para usar o padrão
-CLICKUP_OAUTH_CLIENT_ID=<client id>
-CLICKUP_OAUTH_CLIENT_SECRET=<segredo>
-CLICKUP_OAUTH_REDIRECT_URI=https://app.seudominio.com/api/data-sources/clickup/oauth/callback
-# Opcional do ClickUp (padrão false): CLICKUP_INCLUDE_CLOSED_TASKS=true indexa também tarefas fechadas
+# CLICKUP_*: o ClickUp saiu do produto, mas Settings ainda valida essas variáveis (core/config.py) até a esteira F. Se remover, remova TODAS (CLICKUP_OAUTH_CLIENT_ID sem CLICKUP_TOKEN_ENCRYPTION_KEY derruba o boot).
+ACTIVE_DOCUMENT_LIMIT=3000   # API e Worker; padrão do código é 3000; omita para usar o padrão
 # opcional: API_DOCS_ENABLED=true reabre /docs, /redoc e /openapi.json (todas as rotas, inclusive privadas); sem ela ficam fechados com ENVIRONMENT=production
 ```
 
@@ -85,7 +81,7 @@ STRIPE_PIX_ENABLED=false
 
 Use duas chaves restritas distintas: a de runtime (`STRIPE_API_KEY`) e a de catálogo (`STRIPE_CATALOG_API_KEY`). Rode o script de catálogo primeiro com `--dry-run` (padrão) e só depois com `--apply`. Mantenha `STRIPE_PIX_ENABLED=false` até o Pix Automático estar disponível na conta e verificado no sandbox. Passo a passo completo: `docs/stripe-integration-plan.md` § "Ops checklist para go-live (sandbox → produção)".
 
-As URLs de PostgreSQL exportadas pela Railway são aceitas pelo backend, que seleciona o driver `psycopg` instalado. Use a URL privada `DATABASE_URL` do Postgres, nunca `DATABASE_PUBLIC_URL`. As chaves de criptografia precisam continuar iguais às utilizadas para os tokens já salvos; a troca sem migração torna as conexões existentes ilegíveis. Cada chave de provider deve também ser idêntica na API e no worker. Para ClickUp, client ID/secret/redirect são necessários na API para OAuth; o worker sincroniza com o access token salvo e precisa da chave, sem exigir esses três parâmetros no fluxo atual. Uma divergência de chave no worker é corrigida preservando a API e redeployando somente o worker, após validar filas e a descriptografia real. Defina os segredos apenas em Railway Variables, nunca em arquivos versionados. Se alguma integração não estiver pronta para produção, omita suas variáveis e deixe sua conexão indisponível até configurá-la.
+As URLs de PostgreSQL exportadas pela Railway são aceitas pelo backend, que seleciona o driver `psycopg` instalado. Use a URL privada `DATABASE_URL` do Postgres, nunca `DATABASE_PUBLIC_URL`. As chaves de criptografia precisam continuar iguais às utilizadas para os tokens já salvos; a troca sem migração torna as conexões existentes ilegíveis. Cada chave de provider deve também ser idêntica na API e no worker. Uma divergência de chave no worker é corrigida preservando a API e redeployando somente o worker, após validar filas e a descriptografia real. Defina os segredos apenas em Railway Variables, nunca em arquivos versionados. Se alguma integração não estiver pronta para produção, omita suas variáveis e deixe sua conexão indisponível até configurá-la.
 
 O worker não recebe domínio público nem variáveis Resend. Reset de senha revoga as sessões WorkOS automaticamente; não há fila/tarefa Beat de autenticação nem exigência de credenciais WorkOS no worker para esse fluxo. Os processos que carregam o mesmo Settings em produção (incluindo worker e MCP) exigem AUTH_PROXY_SECRET e AUTH_TRUSTED_PROXY_CIDRS válidos na inicialização. Comece com limite de memória adequado para extração de documentos e concorrência Celery igual a 1; aumente somente após medir uso de memória e duração dos jobs.
 
@@ -120,10 +116,9 @@ WORKOS_REDIRECT_URI=https://www.arquivio.com.br/api/auth/callback
 GOOGLE_OAUTH_REDIRECT_URI=https://www.arquivio.com.br/api/data-sources/google/oauth/callback
 MICROSOFT_OAUTH_REDIRECT_URI=https://www.arquivio.com.br/api/data-sources/onedrive/oauth/callback
 NOTION_OAUTH_REDIRECT_URI=https://www.arquivio.com.br/api/data-sources/notion/oauth/callback
-CLICKUP_OAUTH_REDIRECT_URI=https://www.arquivio.com.br/api/data-sources/clickup/oauth/callback
 ```
 
-Cadastre os mesmos callbacks (e o logout/reset URL `https://www.arquivio.com.br/login`) em WorkOS, Google, Microsoft, Notion e ClickUp antes de trocar as envs, mantendo os antigos até validar.
+Cadastre os mesmos callbacks (e o logout/reset URL `https://www.arquivio.com.br/login`) em WorkOS, Google, Microsoft e Notion antes de trocar as envs, mantendo os antigos até validar.
 
 ## 5. Atualizar os provedores externos
 
@@ -134,7 +129,6 @@ Depois de HTTPS funcionar, cadastre os callbacks exatos:
 - Microsoft Entra: `https://app.seudominio.com/api/data-sources/onedrive/oauth/callback` e os tipos de conta/permissões aprovados para OneDrive pessoal e corporativo.
 - Microsoft Entra (SharePoint, mesmo app multi-tenant): `https://app.seudominio.com/api/data-sources/sharepoint/oauth/callback` e a permissão delegada `Sites.Read.All`. O valor deve casar caractere por caractere com `MICROSOFT_SHAREPOINT_REDIRECT_URI`. Veja `docs/integracoes/sharepoint-runbook-consentimento-admin.md`.
 - Notion: `https://app.seudominio.com/api/data-sources/notion/oauth/callback`.
-- ClickUp (app OAuth em Settings > Apps): `https://app.seudominio.com/api/data-sources/clickup/oauth/callback`. Veja `docs/integracoes/clickup-runbook.md`.
 - Resend: verifique o domínio do remetente de convites.
 - Stripe (Workbench > Webhooks): endpoint `https://api.seudominio.com/webhooks/billing/stripe` (domínio público da API), com `api_version` `2026-09-30.endive` e exatamente os eventos listados no ops checklist de `docs/stripe-integration-plan.md` (inclui `mandate.updated`); copie o segredo de assinatura para `STRIPE_WEBHOOK_SECRET`. Use um endpoint e chaves separados para homologação (sandbox).
 
@@ -143,7 +137,7 @@ Se um provedor aceita apenas um callback por aplicação, use credenciais de hom
 ## 6. Verificar e liberar
 
 1. Publique primeiro em homologação, nesta ordem: Postgres/Redis, API com migração concluída, worker e frontend. Confira os logs do pre-deploy: migração concluída uma vez, API saudável em `/health/ready`, worker conectado ao Redis e frontend com a URL correta da API. Em deploys futuros, só atualize o worker após a migração da API quando ele depender do novo esquema.
-2. Teste login, logout, convite, acesso de admin, conexão e reconexão de Google Drive/Notion/OneDrive/ClickUp, sincronização de um conjunto pequeno, embeddings, resposta com referências e reprocessamento após reinício do worker. Confira que o worker registra estado terminal do job e que segredos/texto integral não aparecem nos logs.
+2. Teste login, logout, convite, acesso de admin, conexão e reconexão de Google Drive/Notion/OneDrive, sincronização de um conjunto pequeno, embeddings, resposta com referências e reprocessamento após reinício do worker. Confira que o worker registra estado terminal do job e que segredos/texto integral não aparecem nos logs.
 3. Ative backups agendados do volume do Postgres, mantenha `pg_dump` periódico em armazenamento **fora do projeto Railway** e restaure um dump em homologação. Registre tempo de restauração e idade do backup. Backups do volume são úteis para erros locais; o dump externo cobre perda do projeto/volume.
 4. Configure alertas de falha de deploy, serviço indisponível, memória, volume do banco e gasto. Compare CPU, RAM, tempo de sincronização e fatura na primeira semana com o orçamento definido.
 5. Só então replique a configuração no ambiente de produção, mantenha os serviços na mesma região, rode uma sincronização controlada e habilite autodeploy após o primeiro deploy validado.

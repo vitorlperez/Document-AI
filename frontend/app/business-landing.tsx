@@ -21,7 +21,7 @@ const control = [
 
 const steps = [
   ["Comece o teste da empresa", "Crie a conta e dê um nome à sua empresa."],
-  ["Conecte as fontes", "Owner ou Admin conecta Drive, OneDrive, Notion, SharePoint ou ClickUp, em leitura."],
+  ["Conecte as fontes", "Owner ou Admin conecta Drive, OneDrive, Notion ou SharePoint, em leitura."],
   ["Convide o time", "Envie convites e defina quem é Admin e quem é Membro."],
   ["Pergunte com contexto", "Cada resposta mostra de qual documento veio."],
 ] as const;
@@ -32,7 +32,7 @@ const questions = [
   ["O que acontece quando o teste acaba?", "A conta fica em modo de leitura: seu time continua entrando, vendo e baixando documentos, mas não adiciona arquivos, não convida pessoas e não faz novas perguntas até assinar. Nada é apagado."],
   ["Quem pode conectar as fontes?", "Somente Owner e Admin. Todos os membros consultam o que foi sincronizado."],
   ["Todos os membros veem tudo o que foi conectado?", "Todos os membros da organização podem consultar o conteúdo sincronizado, e o Arquivio não reproduz as permissões originais por documento do SharePoint. Conecte apenas materiais compartilháveis com a equipe."],
-  ["O Arquivio altera meus arquivos?", "Não. Os originais continuam no Google Drive, OneDrive, Notion, SharePoint ou ClickUp. As conexões são de leitura."],
+  ["O Arquivio altera meus arquivos?", "Não. Os originais continuam no Google Drive, OneDrive, Notion ou SharePoint. As conexões são de leitura."],
   ["Onde ficam os dados e como a IA os usa?", "Os arquivos originais ficam nas suas ferramentas. O texto necessário para busca e resposta é processado pelo provedor de IA configurado; confira se esse uso atende às políticas da sua organização. Detalhes na Política de Privacidade."],
   ["Posso migrar de uma conta pessoal?", "Sim. Uma conta pessoal pode virar conta de empresa quando você precisar convidar outras pessoas; documentos e fontes conectadas ficam onde estão."],
   ["Posso falar com alguém antes de contratar?", "Sim, use Falar com vendas."],
@@ -58,7 +58,7 @@ export function BusinessLandingPage({ onLogin, onSignUp, onOpenApp = onLogin, on
           <section aria-labelledby="landing-biz-title">
             <p className="landing-eyebrow"><span className="landing-status-dot" /> ARQUIVIO PARA EMPRESAS</p>
             <h1 id="landing-biz-title">O conhecimento do time, <em>em uma só pergunta.</em></h1>
-            <p className="landing-hero-description">Conecte Drive, OneDrive, Notion, SharePoint e ClickUp. Seu time pergunta, o Arquivio responde e mostra de qual documento veio.</p>
+            <p className="landing-hero-description">Conecte Drive, OneDrive, Notion e SharePoint. Seu time pergunta, o Arquivio responde e mostra de qual documento veio.</p>
             <div className="landing-hero-actions" data-session={mode}>{cta()}<SalesLink /></div>
             <ul className="landing-biz-checks" aria-label="Destaques">
               <li><Check size={14} aria-hidden="true" />{TRIAL_DAYS} dias, sem cartão</li><li><Check size={14} aria-hidden="true" />Somente leitura nas suas fontes</li><li><Check size={14} aria-hidden="true" />Você define quem entra</li><li><Check size={14} aria-hidden="true" />Fonte em toda resposta</li>

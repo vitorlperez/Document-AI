@@ -62,7 +62,7 @@ def parse_retry_after(value: str | None, *, now: datetime | None = None) -> floa
 
 
 def parse_rate_limit_reset(value: str | None, *, now: datetime | None = None) -> float | None:
-    """`X-RateLimit-Reset` as a Unix timestamp (ClickUp 429s carry it instead of Retry-After)."""
+    """`X-RateLimit-Reset` as a Unix timestamp."""
     try:
         reset = float(value or "")
     except ValueError:

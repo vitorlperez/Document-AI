@@ -13,9 +13,7 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 test("legacy sync scope is never called 'espaço' in user-visible text", () => {
   for (const file of files) {
     const source = read(file);
-    // ClickUp's own hierarchy term ("Docs de espaços, pastas e listas") is the provider's vocabulary.
-    const cleaned = source.replace("Docs de espaços, pastas e listas", "");
-    assert.doesNotMatch(cleaned, /espa[çc]os?\b/i, `${file} still says "espaço"`);
+    assert.doesNotMatch(source, /espa[çc]os?\b/i, `${file} still says "espaço"`);
   }
 });
 

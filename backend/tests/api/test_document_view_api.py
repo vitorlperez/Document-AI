@@ -210,7 +210,7 @@ def test_real_fetcher_google_binary_and_native_export():
 
 
 @pytest.mark.parametrize(('provider', 'mime'), [
-    ('notion', PDF), ('clickup', PDF), ('google_drive', 'text/csv'), ('onedrive', 'application/vnd.ms-excel'),
+    ('notion', PDF), ('google_drive', 'text/csv'), ('onedrive', 'application/vnd.ms-excel'),
 ])
 def test_real_fetcher_refuses_types_the_viewer_cannot_render(provider, mime):
     boom = google_provider(read=lambda *_: pytest.fail('must not download'))

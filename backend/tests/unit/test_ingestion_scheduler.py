@@ -103,6 +103,21 @@ def test_due_source_is_enqueued(session: Session, settings: SimpleNamespace) -> 
     ]
 
 
+def test_legacy_provider_source_is_never_enqueued(session: Session, settings: SimpleNamespace) -> None:
+    """A source whose provider left the product (clickup) is skipped, not re-queued every cooldown."""
+    now = datetime(2026, 9, 28, tzinfo=UTC)
+    source, _ = create_workspace(session)
+    source.provider = "clickup"
+    session.commit()
+
+    counts = schedule_connected_source_reconciliations(
+        session=session, settings=settings, send_task=lambda *a, **k: None, now=now
+    )
+
+    assert list(session.scalars(select(ProcessingJob))) == []
+    assert counts == {"considered": 1, "enqueued": 0, "skipped": 1}
+
+
 def test_celery_beat_uses_the_configured_scheduler_interval() -> None:
     celery_app = create_celery_app(
         SimpleNamespace(

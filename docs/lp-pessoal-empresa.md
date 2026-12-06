@@ -14,7 +14,7 @@ Estratégia e copy. Nenhum código foi alterado. Preços e limites são **[A CON
 
 Arquivo único: `frontend/app/landing-page.tsx` (469 linhas), montado por `product-app.tsx:110` quando `pathname === "/"` e sem sessão (`page.tsx:5` só renderiza `ProductApp screen="home"`).
 
-**Produto/posicionamento hoje:** "pergunte aos seus documentos, receba resposta com fontes". Conecta 5 fontes (Google Drive, OneDrive, Notion, SharePoint, ClickUp), somente leitura.
+**Produto/posicionamento hoje:** "pergunte aos seus documentos, receba resposta com fontes". Conecta 4 fontes (Google Drive, OneDrive, Notion, SharePoint), somente leitura.
 
 **O texto já é majoritariamente de equipe**, ainda que não diga isso:
 - Hero: "A resposta está nos arquivos. Agora você sabe onde." (`landing-page.tsx:408`); subtítulo "Pergunte ao Arquivio…" (`:409`).
@@ -192,7 +192,7 @@ Notas de rodapé (obrigatórias — evitam a ideia de plano grátis):
 ### 3.8 Prova social / confiança
 Enquanto não houver depoimentos reais:
 - Título: **Feito para você conferir.**
-- Três afirmações verificáveis: *Toda resposta mostra os documentos usados.* · *Seus originais ficam no Drive, OneDrive, Notion, SharePoint ou ClickUp.* · *Se não houver evidência, o Arquivio avisa.*
+- Três afirmações verificáveis: *Toda resposta mostra os documentos usados.* · *Seus originais ficam no Drive, OneDrive, Notion ou SharePoint.* · *Se não houver evidência, o Arquivio avisa.*
 
 ### 3.9 FAQ (existentes mantidas, `:318-323`, e novas)
 
@@ -226,7 +226,7 @@ Frase mantida (`:466`). Links: Para empresas · Preços · Privacidade · Termos
 
 - Eyebrow: ARQUIVIO PARA EMPRESAS
 - H1: **O conhecimento do time, em uma só pergunta.**
-- Subheadline: **Conecte Drive, OneDrive, Notion, SharePoint e ClickUp. Seu time pergunta, o Arquivio responde e mostra de qual documento veio.**
+- Subheadline: **Conecte Drive, OneDrive, Notion e SharePoint. Seu time pergunta, o Arquivio responde e mostra de qual documento veio.**
 - CTAs: **Testar grátis por 14 dias** · **Falar com vendas**
 - Nota: ✓ 14 dias sem cartão `[A CONFIRMAR]` · ✓ Somente leitura nas suas fontes · ✓ Você define quem entra · ✓ Fonte em toda resposta
 

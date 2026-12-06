@@ -21,7 +21,7 @@ from app.spaces.filter import narrowed_to_spaces
 from app.spaces.service import SpaceNotFound
 
 router = APIRouter(tags=["search"])
-ALL_PROVIDERS = ["google_drive", "notion", "onedrive", "sharepoint", "clickup"]
+ALL_PROVIDERS = ["google_drive", "notion", "onedrive", "sharepoint"]
 
 
 class OrganizationSearchInput(BaseModel):
