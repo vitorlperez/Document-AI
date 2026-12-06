@@ -71,6 +71,17 @@ jobs:
       - name: Run PostgreSQL integration tests
         working-directory: backend
         run: uv run --frozen pytest -q -m postgres tests/integration
+      - name: Run PostgreSQL integration tests (self_host)
+        working-directory: backend
+        # Mesmo serviço postgres; o modo vem do ambiente do passo (os testes que dependem de modo o fixam por fixture).
+        # SECRET_KEY é só de CI, sem valor de produção (self_host + local exigem >= 32 bytes).
+        env:
+          DEPLOYMENT_MODE: self_host
+          AUTH_PROVIDER: local
+          BILLING_PROVIDER: none
+          BOOTSTRAP_ADMIN_EMAIL: admin@example.test
+          SECRET_KEY: ci-only-secret-key-0123456789abcdef0123
+        run: uv run --frozen pytest -q -m postgres tests/integration
 
   frontend:
     runs-on: ubuntu-latest
