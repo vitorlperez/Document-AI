@@ -9,6 +9,7 @@ import { Brand } from "../brand";
 import { ThemeToggle } from "../theme-toggle";
 import { authCallbackMessage, authErrorMessage, safeInvitationReturnTo } from "./auth-navigation.mjs";
 import { HostedLoginGate } from "./edition-gate";
+import { ssoOnlyLogin } from "./edition-model.mjs";
 import { api, parseSignupIntent, saveSignupIntent, useEditionState } from "./types-and-api";
 import "../custom-login.css";
 
@@ -19,6 +20,7 @@ export function SignIn({ onLogin, initialMode = "sign-in", resetToken, returnTo,
   onLogin: () => void; initialMode?: "sign-in" | "sign-up"; resetToken?: string; returnTo?: string; passwordReset?: boolean;
 }) {
   const edition = useEditionState();
+  const ssoOnly = ssoOnlyLogin(edition);
   const [mode, setMode] = useState<Mode>(resetToken ? "reset" : initialMode);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -57,7 +59,7 @@ export function SignIn({ onLogin, initialMode = "sign-in", resetToken, returnTo,
     forgot: { eyebrow: "Vamos recuperar seu acesso", title: "Esqueceu a senha?", description: "Informe seu e-mail. Enviaremos um link para você criar uma nova senha.", action: "Enviar link de recuperação" },
     reset: { eyebrow: "Um novo começo", title: "Escolha uma nova senha.", description: "Use uma senha de pelo menos 8 caracteres para proteger sua conta.", action: "Salvar nova senha" },
     verify: { eyebrow: "Falta só confirmar", title: "Confira seu e-mail.", description: `Digite o código de 6 dígitos enviado para ${email}.`, action: "Confirmar e entrar" },
-  }[mode];
+  }[ssoOnly ? "sign-in" : mode];
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -110,16 +112,19 @@ export function SignIn({ onLogin, initialMode = "sign-in", resetToken, returnTo,
     </aside>
     <section className="login-form-side"><ThemeToggle className="theme-toggle-floating" /><a href="/" className="login-mobile-brand"><Brand /></a><Enter key={mode} variant="slide" className="login-form-container">
       <p className="login-eyebrow">{copy.eyebrow}</p><h1>{copy.title}</h1><p className="login-description">{copy.description}</p>
-      <form onSubmit={(event) => { void submit(event); }} className="login-form" aria-busy={busy}>
+      {ssoOnly ? <div className="login-form">
+        {error && <p role="alert" className="login-error">{error}</p>}
+        <button type="button" onClick={onLogin} className="login-primary mo-interactive" data-variant="primary"><ShieldCheck size={18} aria-hidden="true" /> Entrar com SSO <ArrowRight size={18} aria-hidden="true" /></button>
+      </div> : <form onSubmit={(event) => { void submit(event); }} className="login-form" aria-busy={busy}>
         {mode !== "reset" && mode !== "verify" && <div className="login-field"><label htmlFor="login-email">E-mail</label><input className="mo-field" id="login-email" type="email" autoComplete="email" name="email" required maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} placeholder="voce@empresa.com" disabled={busy} /></div>}
         {(mode === "sign-in" || mode === "reset") && <div className="login-field"><div className="login-label-row"><label htmlFor="login-password">{mode === "reset" ? "Nova senha" : "Senha"}</label>{mode === "sign-in" && <button type="button" onClick={() => changeMode("forgot")} disabled={busy} className="login-text-button">Esqueceu a senha?</button>}</div><div className="login-password"><input className="mo-field" id="login-password" name="password" type={visible ? "text" : "password"} autoComplete={mode === "sign-in" ? "current-password" : "new-password"} required minLength={mode === "sign-in" ? 1 : 8} maxLength={1024} value={password} onChange={(event) => setPassword(event.target.value)} disabled={busy} aria-describedby={mode !== "sign-in" ? "login-password-hint" : undefined} /><button type="button" onClick={() => setVisible(!visible)} className="login-eye" aria-label={visible ? "Ocultar senha" : "Mostrar senha"} aria-pressed={visible} disabled={busy}>{visible ? <EyeOff size={18} /> : <Eye size={18} />}</button></div>{mode !== "sign-in" && <p id="login-password-hint" className="login-hint">Pelo menos 8 caracteres.</p>}</div>}
         {mode === "verify" && <div className="login-field"><label htmlFor="login-code">Código de confirmação</label><input id="login-code" className="login-code mo-field" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))} disabled={busy} /></div>}
         {error && <p role="alert" className="login-error">{error}</p>}{notice && <p role="status" className="login-notice">{notice}</p>}{signupSent && mode === "sign-up" && <p className="login-hint" data-testid="signup-existing-account">Já tem conta? <button type="button" onClick={() => changeMode("sign-in")} className="login-text-button">Entrar</button> · <button type="button" onClick={() => changeMode("forgot")} className="login-text-button">Esqueci minha senha</button></p>}
         {hostedRequired ? <button type="button" onClick={onLogin} className="login-primary mo-interactive" data-variant="primary">Continuar com segurança <ArrowRight size={18} /></button> : <button type="submit" disabled={busy} className="login-primary mo-interactive" data-variant="primary">{busy ? <Spinner size={18} /> : <ArrowRight size={18} className="mo-arrow" aria-hidden="true" />}{busy ? "Aguarde…" : copy.action}</button>}
-      </form>
+      </form>}
       <span role="status" className="sr-only">{busy ? "Processando seu acesso…" : ""}</span>
       {mode === "verify" && <button type="button" disabled={busy} onClick={() => { void resendCode(); }} className="login-text-button">Reenviar código</button>}
-      {(mode === "sign-in" || mode === "sign-up") ? <><HostedLoginGate><div className="login-divider"><span>ou</span></div><button type="button" onClick={onLogin} disabled={busy} className="login-secondary mo-interactive"><ShieldCheck size={18} aria-hidden="true" /> Continuar com SSO ou outro método</button></HostedLoginGate><p className="login-switch">{mode === "sign-in" ? (edition?.signup === "invite_only" ? "Recebeu um convite?" : "Ainda não tem uma conta?") : "Já tem uma conta?"} <button type="button" disabled={busy} onClick={() => changeMode(mode === "sign-in" ? "sign-up" : "sign-in")} className="login-text-button">{mode === "sign-in" ? "Criar conta" : "Entrar"}</button></p></> : <button type="button" disabled={busy} onClick={() => changeMode("sign-in")} className="login-back"><ArrowLeft size={16} /> Voltar para entrar</button>}
+      {ssoOnly ? null : (mode === "sign-in" || mode === "sign-up") ? <><HostedLoginGate><div className="login-divider"><span>ou</span></div><button type="button" onClick={onLogin} disabled={busy} className="login-secondary mo-interactive"><ShieldCheck size={18} aria-hidden="true" /> Continuar com SSO ou outro método</button></HostedLoginGate><p className="login-switch">{mode === "sign-in" ? (edition?.signup === "invite_only" ? "Recebeu um convite?" : "Ainda não tem uma conta?") : "Já tem uma conta?"} <button type="button" disabled={busy} onClick={() => changeMode(mode === "sign-in" ? "sign-up" : "sign-in")} className="login-text-button">{mode === "sign-in" ? "Criar conta" : "Entrar"}</button></p></> : <button type="button" disabled={busy} onClick={() => changeMode("sign-in")} className="login-back"><ArrowLeft size={16} /> Voltar para entrar</button>}
       <p className="login-security"><LockKeyhole size={14} aria-hidden="true" /> Acesso protegido para o conhecimento da sua equipe.</p>
     </Enter></section>
   </main>;
