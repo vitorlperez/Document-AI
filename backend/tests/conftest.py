@@ -34,6 +34,18 @@ def test_database_url() -> str:
 # Variáveis que decidem o modo de implantação. Os fixtures abaixo as fixam por inteiro (as que não se aplicam saem do
 # ambiente), de modo que o resultado não depende do shell que roda a suíte nem da ordem dos testes.
 _MODE_ENV = ("DEPLOYMENT_MODE", "AUTH_PROVIDER", "BILLING_PROVIDER", "BOOTSTRAP_ADMIN_EMAIL", "SECRET_KEY")
+_PLACEHOLDER_DATABASE_URL = "postgresql+psycopg://test_user:unused@localhost:5432/test_db"
+
+
+def _ensure_database_url(patch: pytest.MonkeyPatch) -> None:
+    """``Settings.database_url`` é obrigatório; ``get_settings()`` reconstruído sem ele levanta ``ValidationError``.
+
+    Pior: ``audit_usage.service._settings`` engole esse erro e devolve os padrões de ``Settings`` (modo cloud), o que
+    desfaria o ``self_host`` que a fixture acabou de fixar. Não sobrescreve ``DATABASE_URL`` já definido; senão usa o
+    ``TEST_DATABASE_URL`` (suítes Postgres, que rodam só com ele) e, sem nenhum dos dois, um valor inerte (nada conecta).
+    """
+    if "DATABASE_URL" not in os.environ:
+        patch.setenv("DATABASE_URL", os.environ.get("TEST_DATABASE_URL") or _PLACEHOLDER_DATABASE_URL)
 
 
 def _apply_mode_env(**values: str) -> Iterator[None]:
@@ -45,6 +57,7 @@ def _apply_mode_env(**values: str) -> Iterator[None]:
     from app.core.config import get_settings
 
     with pytest.MonkeyPatch.context() as patch:
+        _ensure_database_url(patch)
         for name in _MODE_ENV:
             patch.delenv(name, raising=False)
         for name, value in values.items():
@@ -88,8 +101,7 @@ def app_process_baseline() -> None:
 
     patch = pytest.MonkeyPatch()
     try:
-        if "DATABASE_URL" not in os.environ:  # não sobrescreve a URL real das suítes de integração
-            patch.setenv("DATABASE_URL", "postgresql+psycopg://test_user:unused@localhost:5432/test_db")
+        _ensure_database_url(patch)
         get_settings()
     finally:
         patch.undo()
