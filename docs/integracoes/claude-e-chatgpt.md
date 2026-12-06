@@ -1,6 +1,6 @@
 # Conecte o Arquivio ao Claude e ao ChatGPT
 
-O Arquivio expõe um servidor MCP **somente leitura** (`search`, `fetch`, `list_sources`). Ele nunca escreve, apaga nem envia dados a terceiros: o texto dos documentos só sai para o cliente que você conectou.
+O Arquivio expõe um servidor MCP **somente leitura** (`search`, `fetch`, `list_sources`, `list_documents`). Ele nunca escreve, apaga nem envia dados a terceiros: o texto dos documentos só sai para o cliente que você conectou.
 
 ## Para o Owner/Admin
 
@@ -9,7 +9,7 @@ O Arquivio expõe um servidor MCP **somente leitura** (`search`, `fetch`, `list_
 
 ## Para o usuário
 
-- **Claude (web/desktop):** Configurações → Conectores → *Adicionar conector personalizado* → URL `https://mcp.<domínio>/mcp` → conclua o login (OAuth). Pergunte, por exemplo, "o que diz o contrato do cliente X sobre prazo?": o Claude usa `search` e `fetch` e cita o link do documento.
+- **Claude (web/desktop):** Configurações → Conectores → *Adicionar conector personalizado* → URL `https://mcp.<domínio>/mcp` → conclua o login (OAuth). Pergunte, por exemplo, "o que diz o contrato do cliente X sobre prazo?": o Claude usa `search` e `fetch` e cita o link do documento. Documentos longos são lidos em páginas (`fetch` com `offset`); para percorrer uma pasta inteira o agente usa `list_sources` e `list_documents`, e a busca aceita filtros de fonte (`provider`) e de data (`modified_after`).
 - **Claude Code:** `claude mcp add --transport http arquivio https://mcp.<domínio>/mcp` e autentique.
 - **ChatGPT:** modo desenvolvedor → conectar o mesmo URL → a mesma pergunta; a citação é clicável quando o documento tem URL.
 - **Alternativa (Plano C):** se o Owner habilitar `MCP_STATIC_KEY_ENABLED`, uma chave de API da organização pode ser usada como credencial estática (não serve ao ChatGPT).
