@@ -9,7 +9,7 @@ export const providerKey = (provider: string): string => toolGroup(provider) ===
 export const toolLabel = (provider?: string | null): string => ({
   google: "Google Drive", google_drive: "Google Drive", google_drive_sa: "Google Drive", onedrive: "OneDrive",
   github: "GitHub", github_markdown: "GitHub Markdown", notion: "Notion", slack: "Slack", teams: "Microsoft Teams",
-} as Record<string, string>)[provider ?? ""] ?? (provider ? provider.replaceAll("_", " ") : "Fonte indexada");
+} as Record<string, string>)[provider ?? ""] ?? (provider ? "Fonte desativada" : "Fonte indexada");
 
 type RootLike = { id: string; kind?: string; name: string; source_id?: string; source_provider?: string | null };
 /** Raízes de biblioteca da mesma ferramenta viram uma só (a primeira); `merged_*` guarda todas as conexões agrupadas. */

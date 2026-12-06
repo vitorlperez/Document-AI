@@ -10,6 +10,13 @@ test("providerLabel names every provider", () => {
   assert.equal(providerLabel("notion"), "Notion");
 });
 
+test("providerLabel never mislabels a retired provider as Google Drive", () => {
+  assert.equal(providerLabel("clickup"), "Fonte desativada");
+  assert.equal(providerLabel("whatever"), "Fonte desativada");
+  assert.equal(providerLabel(null), "Google Drive");
+  assert.equal(providerLabel(""), "Google Drive");
+});
+
 test("oauthErrorMessage explains tenant mismatch and admin consent for SharePoint", () => {
   assert.match(oauthErrorMessage("sharepoint_tenant_mismatch"), /outra organização Microsoft/i);
   assert.match(oauthErrorMessage("sharepoint_admin_consent"), /administrador/i);

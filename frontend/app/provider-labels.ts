@@ -1,4 +1,5 @@
 const PROVIDER_LABELS: Record<string, string> = {
+  google: "Google Drive",
   google_drive: "Google Drive",
   google_drive_sa: "Google Drive",
   onedrive: "OneDrive",
@@ -7,7 +8,7 @@ const PROVIDER_LABELS: Record<string, string> = {
 };
 
 export function providerLabel(provider: string | null | undefined): string {
-  return PROVIDER_LABELS[provider ?? ""] ?? "Google Drive";
+  return PROVIDER_LABELS[provider ?? ""] ?? (provider ? "Fonte desativada" : "Google Drive");
 }
 
 const OAUTH_ERRORS: Record<string, string> = {

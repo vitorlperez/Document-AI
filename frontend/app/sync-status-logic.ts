@@ -138,6 +138,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   workspace_scope_not_found: "A pasta escolhida não está mais disponível para sincronizar.",
   not_found: "O conteúdo escolhido não foi encontrado na ferramenta.",
   timeout: "A ferramenta demorou demais para responder.",
+  provider_unavailable: "Esta ferramenta não está mais disponível.",
 };
 
 /** Friendly pt-BR reason for a raw error_code; never exposes the code itself. */

@@ -18,6 +18,7 @@ test("google_drive e google_drive_sa são a mesma ferramenta", () => {
 test("chat: chave, rótulo e ícone únicos para as duas conexões", () => {
   assert.equal(providerKey("google_drive_sa"), providerKey("google_drive"));
   assert.equal(providerKey("google_drive_sa"), "google");
+  assert.equal(toolLabel("clickup"), "Fonte desativada");
   for (const p of ["google", "google_drive", "google_drive_sa"]) { assert.equal(toolLabel(p), "Google Drive"); assert.equal(providerLabel(p), "Google Drive"); }
 });
 
