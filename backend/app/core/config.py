@@ -188,6 +188,13 @@ class Settings(BaseSettings):
     oidc_client_secret: SecretStr | None = None
     oidc_scopes: str = "openid email profile"
     oidc_redirect_uri: str | None = None
+    # Opcional, separado por vírgula (ex.: "acme.com,acme.co"): só entra quem tem `hd` (Google) ou e-mail verificado
+    # num desses domínios. Vazio = sem restrição (a tela de consentimento "Interno" do Google já restringe).
+    oidc_allowed_domains: str = ""
+
+    @property
+    def oidc_allowed_domain_list(self) -> tuple[str, ...]:
+        return tuple(sorted({d.strip().lower().lstrip("@") for d in self.oidc_allowed_domains.split(",") if d.strip()}))
 
     @model_validator(mode="after")
     def validate_edition(self):

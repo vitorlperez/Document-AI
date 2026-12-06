@@ -1,7 +1,10 @@
 """T12: SSO OIDC (ee/auth/oidc.py) com IdP fake: discovery e token via httpx.MockTransport, JWKS com chave RSA do teste."""
 
 import base64
+import io
+import json
 import time
+import urllib.error
 from hashlib import sha256
 from urllib.parse import parse_qs, urlparse
 
@@ -11,6 +14,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from pydantic import SecretStr
 from sqlalchemy import create_engine, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -63,12 +67,13 @@ class Idp:
         self.token_requests: list[dict[str, str]] = []
         self.discovery_hits = 0
         self.discovery_issuer = ISSUER
+        self.authorization_endpoint = f"{ISSUER}/authorize"
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/.well-known/openid-configuration"):
             self.discovery_hits += 1
             return httpx.Response(200, json={
-                "issuer": self.discovery_issuer, "authorization_endpoint": f"{ISSUER}/authorize",
+                "issuer": self.discovery_issuer, "authorization_endpoint": self.authorization_endpoint,
                 "token_endpoint": f"{ISSUER}/token", "jwks_uri": f"{ISSUER}/jwks"})
         if request.url.path == "/token":
             self.token_requests.append({k: v[0] for k, v in parse_qs(request.content.decode()).items()})
@@ -156,10 +161,20 @@ def test_authorization_url_has_pkce_s256_nonce_and_state(idp, factory):
     assert query["code_challenge_method"] == ["S256"]
     expected = base64.urlsafe_b64encode(sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     assert query["code_challenge"] == [expected]
-    assert query["state"] == [STATE] and query["nonce"] == [gateway.nonce(STATE)]
+    # o IdP recebe só HMAC(R); o segredo R (STATE aqui) fica no cookie do navegador
+    assert query["state"] == [gateway.login_state(STATE)] and STATE not in gateway.authorization_url(state=STATE)
+    assert query["nonce"] == [gateway.nonce(STATE)]
     assert query["response_type"] == ["code"] and query["client_id"] == [CLIENT_ID] and query["redirect_uri"] == [REDIRECT]
     assert query["scope"] == ["openid email profile"]
     assert "code_verifier" not in query and verifier not in gateway.authorization_url(state=STATE)
+
+
+def test_verifier_nonce_and_url_state_are_distinct_functions_of_the_secret(idp, factory):
+    gateway = make_gateway(idp, factory)
+    assert len({gateway.login_state(STATE), gateway.code_verifier(STATE), gateway.nonce(STATE), STATE}) == 4
+    # quem só tem o state da URL não deriva o verifier nem o nonce do login
+    url_state = gateway.login_state(STATE)
+    assert gateway.code_verifier(url_state) != gateway.code_verifier(STATE) and gateway.nonce(url_state) != gateway.nonce(STATE)
 
 
 def test_verifier_and_nonce_depend_on_state_and_secret_key(idp, factory):
@@ -494,3 +509,161 @@ def test_boot_without_the_ee_package_refuses_with_a_clear_message(monkeypatch, f
     monkeypatch.setitem(sys.modules, "ee.auth", None)  # import falha como se o pacote não estivesse na imagem
     with pytest.raises(RuntimeError, match="requires ee/auth|requires the ee package"):
         build_auth_gateway(settings, session_factory=factory)
+
+
+# -- rodada 2: JWKS (kid/refresh/indisponível), discovery http, domínios, corrida no 1º login ----------------------------
+class JwksServer:
+    """Serve o JWKS ao PyJWKClient REAL (troca o opener do urllib): rotação, corpo inválido e rede fora."""
+
+    def __init__(self, monkeypatch, *keys: tuple[str, rsa.RSAPrivateKey]):
+        self.keys = list(keys)
+        self.body: bytes | None = None
+        self.error: Exception | None = None
+        self.fetches = 0
+        outer = self
+
+        class Opener:
+            def open(self, request, timeout=None):
+                outer.fetches += 1
+                if outer.error is not None:
+                    raise outer.error
+                return io.BytesIO(outer.body if outer.body is not None else outer.jwks())
+
+        monkeypatch.setattr("jwt.jwks_client.urllib.request.build_opener", lambda *handlers: Opener())
+
+    def jwks(self) -> bytes:
+        keys = []
+        for kid, private in self.keys:
+            jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(private.public_key()))
+            keys.append({**jwk, "kid": kid, "use": "sig", "alg": "RS256"})
+        return json.dumps({"keys": keys}).encode()
+
+
+def real_jwks_gateway(idp, factory, **overrides) -> OIDCAuthGateway:
+    return make_gateway(idp, factory, jwks_client_factory=lambda uri: jwt.PyJWKClient(uri, cache_keys=True, cooldown_duration=0), **overrides)
+
+
+def signed_with(gateway, key, kid, **over) -> str:
+    return jwt.encode(claims_for(gateway, **over), key, algorithm="RS256", headers={"kid": kid})
+
+
+def test_unknown_kid_refreshes_the_jwks_once_and_accepts_a_rotated_key(idp, factory, monkeypatch):
+    jwks = JwksServer(monkeypatch, ("k1", SIGNING_KEY))
+    gateway = real_jwks_gateway(idp, factory)
+    add_invitation(factory, "ana@example.com")
+    idp.id_token = signed_with(gateway, SIGNING_KEY, "k1")
+    assert gateway.exchange_code(code="c1", state=STATE).email == "ana@example.com"
+    fetches_before = jwks.fetches
+    jwks.keys.append(("k2", OTHER_KEY))  # o IdP rotacionou: a chave nova ainda não está no cache
+    idp.id_token = signed_with(gateway, OTHER_KEY, "k2")
+    assert gateway.exchange_code(code="c2", state=STATE).email == "ana@example.com"
+    assert jwks.fetches == fetches_before + 1  # exatamente um refresh forçado
+
+
+def test_kid_absent_from_the_jwks_even_after_refresh_is_rejected(idp, factory, monkeypatch):
+    jwks = JwksServer(monkeypatch, ("k1", SIGNING_KEY))
+    gateway = real_jwks_gateway(idp, factory)
+    add_invitation(factory, "ana@example.com")
+    idp.id_token = signed_with(gateway, SIGNING_KEY, "kid-inexistente")
+    with pytest.raises(AuthenticationRejected):
+        gateway.exchange_code(code="c", state=STATE)
+    assert jwks.fetches == 2  # carga inicial + um refresh, sem laço
+    assert count(factory, AuthIdentity) == 0
+
+
+def test_unreachable_jwks_is_unavailable_not_rejected(idp, factory, monkeypatch):
+    jwks = JwksServer(monkeypatch, ("k1", SIGNING_KEY))
+    jwks.error = urllib.error.URLError("connection refused")
+    gateway = real_jwks_gateway(idp, factory)
+    idp.id_token = signed_with(gateway, SIGNING_KEY, "k1")
+    with pytest.raises(AuthenticationUnavailable, match="unreachable"):
+        gateway.exchange_code(code="c", state=STATE)
+
+
+def test_jwks_that_is_not_json_is_unavailable_not_a_500(idp, factory, monkeypatch):
+    jwks = JwksServer(monkeypatch, ("k1", SIGNING_KEY))
+    jwks.body = b"<html>bad gateway</html>"
+    gateway = real_jwks_gateway(idp, factory)
+    idp.id_token = signed_with(gateway, SIGNING_KEY, "k1")
+    with pytest.raises(AuthenticationUnavailable, match="malformed"):
+        gateway.exchange_code(code="c", state=STATE)
+
+
+@pytest.mark.parametrize("field", ["authorization_endpoint"])
+def test_discovery_with_an_http_endpoint_is_refused_in_production(idp, factory, field):
+    idp.authorization_endpoint = "http://idp.example.com/authorize"
+    with pytest.raises(AuthenticationUnavailable, match="invalid authorization_endpoint"):
+        make_gateway(idp, factory, environment="production").authorization_url(state=STATE)
+
+
+def test_discovery_with_a_non_local_http_endpoint_is_refused_even_outside_production(idp, factory):
+    idp.authorization_endpoint = "http://idp.example.com/authorize"
+    with pytest.raises(AuthenticationUnavailable, match="invalid authorization_endpoint"):
+        make_gateway(idp, factory, environment="development").authorization_url(state=STATE)
+
+
+def test_discovery_with_an_http_localhost_endpoint_is_accepted_outside_production(idp, factory):
+    idp.authorization_endpoint = "http://localhost:18080/authorize"
+    url = make_gateway(idp, factory, environment="development").authorization_url(state=STATE)
+    assert url.startswith("http://localhost:18080/authorize?")
+
+
+@pytest.mark.parametrize(("allowed", "over", "accepted"), [
+    ((), {}, True),
+    (("example.com",), {}, True),  # domínio do e-mail verificado
+    (("EXAMPLE.com",), {}, True),  # caixa não importa
+    (("acme.com",), {}, False),
+    (("acme.com",), {"hd": "acme.com", "email": "ana@example.com"}, True),  # hd do Google
+    (("acme.com",), {"hd": "outro.com"}, False),
+    (("example.com",), {"email_verified": False}, False),  # e-mail não verificado não prova o domínio
+    (("example.com",), {"email": "ana@sub.example.com"}, False),  # subdomínio não é o domínio
+])
+def test_allowed_domains_check_hd_or_the_verified_email_domain(idp, factory, allowed, over, accepted):
+    gateway = make_gateway(idp, factory, allowed_domains=allowed)
+    add_invitation(factory, over.get("email", "ana@example.com"))
+    if accepted:
+        assert login(gateway, idp, **over).provider == "oidc"
+    else:
+        with pytest.raises(AuthenticationRejected):
+            login(gateway, idp, **over)
+        assert count(factory, AuthIdentity) == 0
+
+
+def test_first_login_race_rereads_the_identity_created_by_the_winner(idp, factory, monkeypatch):
+    gateway = make_gateway(idp, factory)
+    add_invitation(factory, "ana@example.com")
+    real = gateway._link_identity
+    calls = {"n": 0}
+
+    def racing(claims):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            real(claims)  # a "outra aba" venceu e já commitou a identidade
+            raise IntegrityError("insert", {}, Exception("uq_auth_identities_provider_subject"))
+        return real(claims)
+
+    monkeypatch.setattr(gateway, "_link_identity", racing)
+    assert login(gateway, idp).email == "ana@example.com"
+    with factory() as session:
+        ana = session.scalars(select(User).where(User.email == "ana@example.com")).all()
+    assert calls["n"] == 2 and count(factory, AuthIdentity) == 1 and len(ana) == 1
+
+
+def test_persistent_integrity_error_is_unavailable_not_a_500(idp, factory, monkeypatch):
+    gateway = make_gateway(idp, factory)
+
+    def broken(claims):
+        raise IntegrityError("insert", {}, Exception("boom"))
+
+    monkeypatch.setattr(gateway, "_link_identity", broken)
+    with pytest.raises(AuthenticationUnavailable):
+        login(gateway, idp)
+
+
+def test_factory_passes_the_allowed_domains_from_settings(monkeypatch, factory):
+    from app.identity.gateway import build_auth_gateway
+
+    settings = _settings(monkeypatch)
+    assert settings.oidc_allowed_domain_list == ()
+    gateway = build_auth_gateway(settings.model_copy(update={"oidc_allowed_domains": " Acme.com, @acme.co ,,"}), session_factory=factory)
+    assert gateway._allowed_domains == frozenset({"acme.com", "acme.co"})

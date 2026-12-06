@@ -3,11 +3,14 @@
 Authorization code + PKCE (S256) contra um IdP OIDC único por instância (Google Workspace, Microsoft Entra ID, Keycloak…).
 O ``id_token`` é validado por assinatura (JWKS), ``iss``, ``aud``, ``azp``, ``nonce`` e ``exp``.
 
-* **Sem cookie novo:** ``code_verifier`` e ``nonce`` são derivados por HMAC-SHA256 da ``SECRET_KEY`` e do ``state`` (que já
-  vive num cookie httponly de uso único). Rotacionar a chave só invalida os logins em andamento.
+* **Sem cookie novo, ligado ao navegador:** o cookie de login guarda um segredo ``R`` que nunca sai do navegador. O IdP
+  recebe ``state = b64url(HMAC(SECRET_KEY, "oidc-state|"+R))``; ``code_verifier`` e ``nonce`` saem de HMAC da ``SECRET_KEY``
+  e de ``R``. Quem só vê a URL (code + state) não consegue resgatar o code (RFC 9700 §2.1.1). Rotacionar a chave só
+  invalida os logins em andamento.
 * **Vínculo de conta:** ``AuthIdentity("oidc", sub)`` existente vence; senão vincula-se a um único User com o mesmo e-mail,
   desde que verificado (``email_verified`` ou ``xms_edov`` do Entra). Sem User, só entra quem tem convite pendente ou é o
   ``BOOTSTRAP_ADMIN_EMAIL``; qualquer outro é recusado sem deixar User órfão.
+* **Domínios:** ``OIDC_ALLOWED_DOMAINS`` (opcional) restringe o login ao ``hd`` do Google ou ao domínio do e-mail.
 * **Licença:** conferida no boot (fábrica) e a cada ``authorization_url``/``exchange_code``.
 * **Discovery preguiçoso:** o boot não usa a rede; discovery e JWKS são buscados no primeiro login e ficam em cache.
 """
@@ -25,6 +28,7 @@ from urllib.parse import urlencode, urlsplit
 import httpx
 import jwt
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from app.core.edition import current_edition
 from app.identity.auth import (
@@ -75,7 +79,7 @@ def _truthy(value: object) -> bool:
 
 class OIDCAuthGateway:
     provider = PROVIDER
-    uses_login_state = True  # o callback passa o state verificado (verifier PKCE e nonce derivam dele)
+    uses_login_state = True  # o cookie guarda o segredo R; o state do IdP é HMAC(R) e o callback passa R ao exchange_code
 
     def __init__(
         self,
@@ -90,6 +94,7 @@ class OIDCAuthGateway:
         bootstrap_admin_email: str | None = None,
         environment: str = "production",
         edition_check: Callable[[], bool] | None = None,
+        allowed_domains: tuple[str, ...] = (),
         http_client: httpx.Client | None = None,
         jwks_client_factory: Callable[[str], object] | None = None,
         clock: Callable[[], float] = time.time,
@@ -104,6 +109,7 @@ class OIDCAuthGateway:
         self._bootstrap_admin_email = bootstrap_admin_email
         self._environment = environment
         self._edition_check = edition_check or (lambda: True)
+        self._allowed_domains = frozenset(d.strip().lower().lstrip('@') for d in allowed_domains if d.strip())
         self._http = http_client
         self._jwks_client_factory = jwks_client_factory or (lambda uri: jwt.PyJWKClient(uri, cache_keys=True, timeout=HTTP_TIMEOUT_SECONDS))
         self._clock = clock
@@ -117,15 +123,18 @@ class OIDCAuthGateway:
         if not self._edition_check():
             raise AuthenticationUnavailable("SSO requires a valid enterprise license with the `sso` feature")
 
-    # -- PKCE / nonce derivados do state -------------------------------------------------------------------
-    def _derive(self, label: str, state: str) -> str:
-        return _b64url(hmac.new(self._secret_key, f"{label}|{state}".encode(), sha256).digest())
+    # -- state / PKCE / nonce derivados do segredo R do navegador ----------------------------------------------
+    def _derive(self, label: str, secret: str) -> str:
+        return _b64url(hmac.new(self._secret_key, f"{label}|{secret}".encode(), sha256).digest())
 
-    def code_verifier(self, state: str) -> str:  # base64url(HMAC-SHA256) = 43 caracteres (RFC 7636: 43..128)
-        return self._derive("oidc-pkce", state)
+    def login_state(self, secret: str) -> str:  # o que o IdP recebe e devolve na URL; não revela R
+        return self._derive("oidc-state", secret)
 
-    def nonce(self, state: str) -> str:
-        return self._derive("oidc-nonce", state)
+    def code_verifier(self, secret: str) -> str:  # base64url(HMAC-SHA256) = 43 caracteres (RFC 7636: 43..128)
+        return self._derive("oidc-pkce", secret)
+
+    def nonce(self, secret: str) -> str:
+        return self._derive("oidc-nonce", secret)
 
     @staticmethod
     def code_challenge(verifier: str) -> str:
@@ -170,15 +179,18 @@ class OIDCAuthGateway:
             return self._jwks_client.get_signing_key_from_jwt(token).key  # type: ignore[attr-defined]
         except jwt.PyJWKClientConnectionError as error:
             raise AuthenticationUnavailable("identity provider keys are unreachable") from error
+        except ValueError as error:  # JSONDecodeError do PyJWKClient: o JWKS não é JSON
+            raise AuthenticationUnavailable("identity provider keys are malformed") from error
         except jwt.PyJWTError as error:
             raise AuthenticationRejected(_REJECTED) from error
 
     # -- fluxo ----------------------------------------------------------------------------------------------
     def authorization_url(self, *, state: str, screen_hint: str | None = None, max_age: int | None = None) -> str:
+        """``state`` é o segredo R do cookie de login (não vai ao IdP); a URL leva ``login_state(R)``."""
         self._require_license()
         params = {
             "response_type": "code", "client_id": self.client_id, "redirect_uri": self.redirect_uri, "scope": self.scopes,
-            "state": state, "nonce": self.nonce(state), "code_challenge": self.code_challenge(self.code_verifier(state)),
+            "state": self.login_state(state), "nonce": self.nonce(state), "code_challenge": self.code_challenge(self.code_verifier(state)),
             "code_challenge_method": "S256",
         }
         if max_age is not None:  # reautenticação forçada (ex.: troca de conta): o IdP precisa pedir credenciais de novo
@@ -187,6 +199,7 @@ class OIDCAuthGateway:
         return f"{endpoint}{'&' if '?' in endpoint else '?'}{urlencode(params)}"
 
     def exchange_code(self, *, code: str, state: str | None = None) -> VerifiedIdentity:
+        """``state`` é o segredo R do cookie de login (não o state da URL): verifier PKCE e nonce saem dele."""
         self._require_license()
         if not state:
             raise AuthenticationRejected(_REJECTED)
@@ -241,10 +254,37 @@ class OIDCAuthGateway:
         subject = claims["sub"]
         if not isinstance(subject, str) or not subject or len(subject) > MAX_SUBJECT_LENGTH:
             raise AuthenticationRejected(_REJECTED)
+        self._check_domain(claims)
         return claims
+
+    def _check_domain(self, claims: dict) -> None:
+        """``OIDC_ALLOWED_DOMAINS``: ``hd`` (Google) ou domínio do e-mail verificado; vazio = sem restrição."""
+        if not self._allowed_domains:
+            return
+        hosted_domain = claims.get("hd")
+        email = claims.get("email")
+        email_domain = email.rsplit("@", 1)[1].strip().lower() if isinstance(email, str) and "@" in email else None
+        allowed = (isinstance(hosted_domain, str) and hosted_domain.strip().lower() in self._allowed_domains) or (
+            email_domain in self._allowed_domains
+            and (_truthy(claims.get("email_verified")) or _truthy(claims.get("xms_edov"))))
+        if not allowed:
+            logger.warning("oidc login refused: domain not allowed")
+            raise AuthenticationRejected(_REJECTED)
 
     # -- vínculo de conta -----------------------------------------------------------------------------------
     def _identity_for(self, claims: dict) -> VerifiedIdentity:
+        try:
+            return self._link_identity(claims)
+        except IntegrityError:
+            # 1º login concorrente do mesmo `sub` (duas abas): o índice único barrou o 2º insert. Já com rollback,
+            # relê a identidade criada pelo vencedor; se ainda falhar, é indisponibilidade, não um 500.
+            logger.info("oidc first login raced on the identity; re-reading it")
+        try:
+            return self._link_identity(claims)
+        except IntegrityError as error:
+            raise AuthenticationUnavailable("identity could not be linked") from error
+
+    def _link_identity(self, claims: dict) -> VerifiedIdentity:
         # Entra não emite email_verified: xms_edov (claim opcional) é o equivalente; sem ele o vínculo por e-mail fecha.
         email_claim = claims.get("email")
         email = canonical_email(email_claim) if isinstance(email_claim, str) and "@" in email_claim else None
@@ -338,4 +378,5 @@ def build_oidc_gateway(settings, session_factory, edition) -> OIDCAuthGateway:
         client_secret=settings.oidc_client_secret.get_secret_value(), redirect_uri=settings.oidc_redirect_uri,
         scopes=settings.oidc_scopes, secret_key=secret_key, session_factory=session_factory,
         bootstrap_admin_email=settings.bootstrap_admin_email, environment=environment, edition_check=licensed,
+        allowed_domains=settings.oidc_allowed_domain_list,
     )

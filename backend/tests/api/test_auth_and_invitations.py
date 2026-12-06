@@ -898,13 +898,15 @@ def _oidc_login(client: TestClient, oidc_gateway, idp, *, code: str = "code-1", 
     login_response = client.get("/auth/login", follow_redirects=False)
     assert login_response.status_code == 302
     query = parse_qs(urlparse(login_response.headers["location"]).query)
-    state = query["state"][0]
+    url_state = query["state"][0]
+    state = client.cookies.get("document_intelligence_login_state")  # o segredo R, só no cookie
+    assert state and state != url_state and url_state == oidc_gateway.login_state(state)
     assert query["code_challenge_method"] == ["S256"] and query["nonce"] == [oidc_gateway.nonce(state)]
     now = int(datetime.now(UTC).timestamp())
     base = {"iss": "https://idp.example.com", "aud": "client-1", "sub": "sub-1", "email": "ana@example.com",
             "email_verified": True, "nonce": oidc_gateway.nonce(state), "iat": now, "exp": now + 300}
     idp.id_token = sign({**base, **claims})
-    return state, client.get(f"/auth/callback?code={code}&state={state}", follow_redirects=False)
+    return state, client.get(f"/auth/callback?code={code}&state={url_state}", follow_redirects=False)
 
 
 @pytest.fixture()
@@ -937,7 +939,7 @@ def test_oidc_callback_signs_in_an_invited_user_and_spends_the_state_cookie(oidc
         identity = session.scalar(select(AuthIdentity))
         assert identity.provider == "oidc" and identity.provider_subject == "sub-1" and identity.user_id == user.id
     # o state já gasto não vale de novo (replay do callback)
-    replay = client.get(f"/auth/callback?code=code-2&state={state}", follow_redirects=False)
+    replay = client.get(f"/auth/callback?code=code-2&state={gateway.login_state(state)}", follow_redirects=False)
     assert replay.headers["location"].endswith("/login?auth_error=state")
     assert len(idp.token_requests) == 1
 
@@ -988,3 +990,49 @@ def test_callback_passes_state_only_to_gateways_that_use_it(auth_api) -> None:
     client, _, gateway, _ = auth_api
     callback(client, gateway, code="plain", email="p@example.test", subject="p")
     assert gateway.states == [None]
+
+
+def test_oidc_code_injection_with_the_state_from_the_url_as_cookie_is_refused(oidc_api) -> None:
+    """RFC 9700 §2.1.1: quem só viu code+state na URL não resgata o code com um cookie forjado."""
+    client, factory, _, idp, _ = oidc_api
+    _invite(factory, "ana@example.com")
+    login = client.get("/auth/login", follow_redirects=False)
+    url_state = parse_qs(urlparse(login.headers["location"]).query)["state"][0]  # o que vaza (log, histórico, referer)
+    attacker = TestClient(client.app, cookies={"document_intelligence_login_state": url_state})
+    response = attacker.get(f"/auth/callback?code=code-da-vitima&state={url_state}", follow_redirects=False)
+    assert response.headers["location"].endswith("/login?auth_error=state")
+    assert attacker.cookies.get("document_intelligence_session") is None
+    assert idp.token_requests == []  # o code da vítima nem chegou ao IdP
+    with factory() as session:
+        assert session.scalar(select(func.count()).select_from(UserSession)) == 0
+
+
+def test_oidc_gateway_receives_the_cookie_secret_not_the_url_state(oidc_api) -> None:
+    client, factory, gateway, idp, _ = oidc_api
+    _invite(factory, "ana@example.com")
+    secret, _ = _oidc_login(client, gateway, idp)
+    assert idp.token_requests[0]["code_verifier"] == gateway.code_verifier(secret) != gateway.code_verifier(gateway.login_state(secret))
+
+
+class _UnavailableGateway(FakeAuthGateway):
+    def authorization_url(self, *, state: str, screen_hint: str | None = None, max_age: int | None = None) -> str:
+        raise AuthenticationUnavailable("license expired or IdP down")
+
+
+def test_login_unavailable_redirects_the_browser_to_login_with_a_reason_never_json(auth_api) -> None:
+    client, _, _, _ = auth_api
+    client.app.state.auth_gateway = _UnavailableGateway()
+    response = client.get("/auth/login", follow_redirects=False)
+    assert response.status_code == 302
+    assert response.headers["location"] == "http://app.example.test/login?auth_error=unavailable"
+    assert "authentication unavailable" not in response.text
+    assert client.cookies.get("document_intelligence_login_state") is None  # nada de state pendurado
+
+
+def test_oidc_login_with_an_expired_license_redirects_with_unavailable(oidc_api) -> None:
+    client, factory, _, idp, _ = oidc_api
+    from tests.unit.test_ee_oidc import make_gateway
+
+    client.app.state.auth_gateway = make_gateway(idp, factory, edition_check=lambda: False)
+    response = client.get("/auth/login", follow_redirects=False)
+    assert response.status_code == 302 and response.headers["location"].endswith("/login?auth_error=unavailable")

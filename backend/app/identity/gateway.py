@@ -24,8 +24,10 @@ class AuthGateway(Protocol):
     # Optional capability (not part of the structural contract): a gateway that sets ``supports_device_tokens = True``
     # (the local one) gets the browser's device cookie as ``authenticate_password(..., device_token=...)`` and may
     # return ``VerifiedIdentity.device_token`` for the route to set. Gateways that omit it never see either.
-    # Same for ``uses_login_state = True`` (the OIDC one): the callback then passes the verified login ``state`` to
-    # ``exchange_code(..., state=...)``, from which that gateway derives its PKCE verifier and nonce.
+    # Same for ``uses_login_state = True`` (the OIDC one): ``/auth/login`` hands ``authorization_url(state=R)`` a secret R
+    # that lives only in the httponly cookie; the gateway sends the IdP ``login_state(R)`` instead. The callback checks the
+    # URL state against ``login_state(cookie)`` and passes R to ``exchange_code(..., state=R)``, from which that gateway
+    # derives its PKCE verifier and nonce (a code+state copied from the URL is then useless without the cookie).
 
     def authorization_url(self, *, state: str, screen_hint: str | None = None, max_age: int | None = None) -> str: ...
 
