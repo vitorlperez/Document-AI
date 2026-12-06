@@ -819,6 +819,7 @@ def test_sync_history_and_status_report_empty_files_as_skipped(api):
 
 def test_legacy_clickup_source_in_the_database_never_breaks_listing_or_sync(api, monkeypatch):
     """ClickUp left the product but rows may remain: every read answers, nothing is a 500."""
+    from app.organizations.models import Membership, MembershipRole
     client, factory = api
     login(client)
     organization = client.post("/organizations", json={"account_type": "business", "name": "Acme"}).json()["id"]
@@ -838,6 +839,14 @@ def test_legacy_clickup_source_in_the_database_never_breaks_listing_or_sync(api,
     for path in ("scope-catalog", "folders"):
         response = client.get(f"/data-sources/{source_id}/{path}?organization_id={organization}")
         assert response.status_code == 410, (path, response.status_code)
+    with factory.begin() as session:
+        session.query(Membership).one().role = MembershipRole.MEMBER
+    forbidden = client.delete(f"/data-sources/{source_id}?organization_id={organization}")
+    assert forbidden.status_code == 403
+    with factory() as session:
+        assert session.get(DataSource, UUID(source_id)).status != "disconnected"
+    with factory.begin() as session:
+        session.query(Membership).one().role = MembershipRole.OWNER
     deleted = client.delete(f"/data-sources/{source_id}?organization_id={organization}")
     assert deleted.status_code == 204
     after = client.get(f"/data-sources?organization_id={organization}").json()
