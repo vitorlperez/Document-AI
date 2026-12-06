@@ -19,6 +19,7 @@ test("chat: chave, rótulo e ícone únicos para as duas conexões", () => {
   assert.equal(providerKey("google_drive_sa"), providerKey("google_drive"));
   assert.equal(providerKey("google_drive_sa"), "google");
   assert.equal(toolLabel("clickup"), "Fonte desativada");
+  assert.equal(toolLabel("sharepoint"), "SharePoint");
   for (const p of ["google", "google_drive", "google_drive_sa"]) { assert.equal(toolLabel(p), "Google Drive"); assert.equal(providerLabel(p), "Google Drive"); }
 });
 
@@ -159,4 +160,14 @@ test("pasta vinculada nunca sincronizada não vira 'Sincronizada'; estado do wor
   assert.equal(rows[1].lastSyncedAt, "2026-10-14T11:00:00Z");
   const never = unifiedDriveFolders({ shareFolders: [{ id: "l", name: "x", status: "verified" }], oauthFolders: [], oauthSourceId: null, now: NOW });
   assert.equal(never[0].badge.label, "Aguardando sync");
+});
+
+test("nenhum provider servido vira 'Fonte desativada'; clickup (removido) vira", () => {
+  const served = ["google", "google_drive", "google_drive_sa", "onedrive", "sharepoint", "notion"]; // SERVED_PROVIDERS (backend/app/integrations/registry.py) + alias "google"
+  for (const p of served) {
+    assert.notEqual(toolLabel(p), "Fonte desativada", `toolLabel(${p})`);
+    assert.notEqual(providerLabel(p), "Fonte desativada", `providerLabel(${p})`);
+  }
+  assert.equal(toolLabel("clickup"), "Fonte desativada");
+  assert.equal(providerLabel("clickup"), "Fonte desativada");
 });
