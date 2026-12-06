@@ -239,6 +239,11 @@ class SharePointProviderAdapter(OneDriveProviderAdapter):
         )
 
 
+# Providers the product still serves. A row outside this set is legacy data (e.g. clickup):
+# it is never synced, and it can only be disconnected.
+SERVED_PROVIDERS = frozenset({"google_drive", "google_drive_sa", "notion", "onedrive", "sharepoint"})
+
+
 class IntegrationRegistry:
     def __init__(self, settings: Settings):
         self._settings = settings

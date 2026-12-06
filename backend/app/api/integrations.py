@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.api.auth import current_user, database_session
 from app.api.drive_sa import api_errors
 from app.api.drive_sa import build_service as drive_sa_service
+from app.audit_usage.models import AuditLog
 from app.core.scoping import OrganizationScope
 from app.identity.models import User
 from app.integrations.google_drive import (
@@ -37,7 +38,7 @@ from app.integrations.onedrive import (
     OneDriveOAuthUnavailable,
     OneDriveReauthRequired,
 )
-from app.integrations.registry import IntegrationRegistry
+from app.integrations.registry import SERVED_PROVIDERS, IntegrationRegistry
 from app.integrations.sharepoint import (
     SharePointConnectionService,
     SharePointGraphClient,
@@ -124,8 +125,6 @@ def sharepoint_service(request: Request, session: Session) -> SharePointConnecti
 
 
 MICROSOFT_SERVICES = {"onedrive": onedrive_service, "sharepoint": sharepoint_service}
-SERVED_PROVIDERS = frozenset({"google_drive", "google_drive_sa", "notion", "onedrive", "sharepoint"})
-
 
 def require_served_provider(source: DataSource | None) -> None:
     """A row whose provider left the product (legacy data) answers 410, never a Google fallback 500."""
@@ -453,6 +452,34 @@ def sources(
     ]
 
 
+def _disconnect_legacy_source(
+    session: Session, source: DataSource, *, organization_id: UUID, user_id: UUID
+) -> None:
+    """Generic disconnect for a row whose provider left the product (no provider service owns it)."""
+    member = session.scalar(
+        sql_select(Membership).where(
+            Membership.organization_id == organization_id,
+            Membership.user_id == user_id,
+            Membership.is_active.is_(True),
+            Membership.role.in_([MembershipRole.OWNER, MembershipRole.ADMIN]),
+        )
+    )
+    if member is None:
+        raise HTTPException(403, "not allowed")
+    source.encrypted_credentials = None
+    source.status = "disconnected"
+    session.add(
+        AuditLog(
+            organization_id=organization_id,
+            actor_user_id=user_id,
+            action="data_source.disconnected",
+            target_type="data_source",
+            target_id=source.id,
+        )
+    )
+    session.commit()
+
+
 @router.delete("/data-sources/{source_id}", status_code=status.HTTP_204_NO_CONTENT)
 def disconnect_source(
     source_id: UUID,
@@ -471,6 +498,9 @@ def disconnect_source(
         with api_errors():
             drive_sa_service(request, session).disconnect(
                 scope=OrganizationScope(organization_id), user_id=user.id, source_id=source_id)
+        return
+    if source is not None and source.provider not in SERVED_PROVIDERS:
+        _disconnect_legacy_source(session, source, organization_id=organization_id, user_id=user.id)
         return
     services = {**MICROSOFT_SERVICES, "notion": notion_service}
     build_service = services.get(source.provider if source is not None else "", service)

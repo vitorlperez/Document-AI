@@ -27,7 +27,7 @@ from app.integrations.errors import SourceRemoteUnauthorized
 from app.integrations.google_drive_sa import FolderAccessLost, RobotUnavailable, SaRequestError
 from app.integrations.http import RemoteThrottled
 from app.integrations.models import DataSource
-from app.integrations.registry import IntegrationRegistry
+from app.integrations.registry import SERVED_PROVIDERS, IntegrationRegistry
 from app.knowledge.models import Document, DocumentChunk
 from app.knowledge.questions import (
     EMBEDDING_MODEL,
@@ -368,6 +368,11 @@ def schedule_connected_source_reconciliations(
     )
     for folder in folders:
         source = sources_by_id[folder.source_id]
+        if source.provider not in SERVED_PROVIDERS:
+            # Legacy provider (e.g. clickup): no adapter exists, so a job could only fail again
+            # every cooldown. Leave the row alone until an admin disconnects it.
+            counts["skipped"] += 1
+            continue
         if getattr(source, "provider", None) == "google_drive_sa" and not settings.google_sa_enabled_for(folder.organization_id):
             counts["skipped"] += 1
             continue

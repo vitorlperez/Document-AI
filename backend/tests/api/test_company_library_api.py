@@ -9,6 +9,7 @@ from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.audit_usage.models import AuditLog
 from app.core.config import Settings
 from app.core.models import Base
 from app.core.scoping import OrganizationScope
@@ -837,6 +838,14 @@ def test_legacy_clickup_source_in_the_database_never_breaks_listing_or_sync(api,
     for path in ("scope-catalog", "folders"):
         response = client.get(f"/data-sources/{source_id}/{path}?organization_id={organization}")
         assert response.status_code == 410, (path, response.status_code)
-    assert client.delete(f"/data-sources/{source_id}?organization_id={organization}").status_code < 500
+    deleted = client.delete(f"/data-sources/{source_id}?organization_id={organization}")
+    assert deleted.status_code == 204
+    after = client.get(f"/data-sources?organization_id={organization}").json()
+    assert [(item["provider"], item["status"]) for item in after] == [("clickup", "disconnected")]
+    with factory() as session:
+        row = session.get(DataSource, UUID(source_id))
+        assert row.encrypted_credentials is None
+        audit = session.scalars(select(AuditLog).where(AuditLog.action == "data_source.disconnected")).all()
+        assert [str(a.target_id) for a in audit] == [source_id]
     # The retired OAuth entry points are gone, not misrouted.
     assert client.get(f"/data-sources/clickup/oauth/start?organization_id={organization}", follow_redirects=False).status_code in {404, 405, 422}

@@ -164,7 +164,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_origins=[runtime_settings.public_app_url],
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Content-Type", "X-Request-Id", "Idempotency-Key"],
+        allow_headers=["Content-Type", "X-Request-Id"],
     )
     @app.exception_handler(EntitlementError)
     async def entitlement_error_handler(request: Request, error: EntitlementError) -> JSONResponse:
