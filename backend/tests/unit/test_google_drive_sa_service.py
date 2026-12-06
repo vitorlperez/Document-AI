@@ -13,6 +13,7 @@ from app.integrations.google_drive_sa import FolderAccessLost, SaRequestError
 from app.integrations.google_drive_sa_service import DriveSaConnectionService
 from app.integrations.google_sa_models import DriveFolderLink, GoogleSaIdentity, GoogleSaProject
 from app.knowledge.models import Document, DocumentChunk
+from app.notifications.models import Notification
 from app.organizations.models import Membership, MembershipRole, Organization
 from app.workspaces.models import WorkspaceFolder
 
@@ -149,6 +150,8 @@ def test_loss_hides_without_deletion_confirm_hour_and_restore(setup):
     assert link.status == "suspect"
     service.recheck(source, now=now + timedelta(hours=1))
     assert link.status == "access_lost"
+    # No screen reads notifications any more: losing access must not write them.
+    assert session.scalars(select(Notification)).all() == []
     from app.integrations.google_drive_sa_service import utc
 
     assert utc(link.purge_after) == now + timedelta(days=14)
