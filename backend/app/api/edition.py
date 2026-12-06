@@ -12,7 +12,7 @@ router = APIRouter(prefix="/meta", tags=["meta"])
 
 class EditionInfo(BaseModel):
     mode: Literal["cloud", "self_host"]
-    auth_provider: Literal["workos", "local"]
+    auth_provider: Literal["workos", "local", "oidc"]
     billing_enabled: bool
     # No settings flag exists for sign-up, so the rule is derived from the edition: cloud accepts open sign-up
     # (hosted WorkOS flow); self_host is invite_only (only BOOTSTRAP_ADMIN_EMAIL may join without an invitation).

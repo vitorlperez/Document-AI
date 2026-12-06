@@ -31,12 +31,14 @@ class FakeAuthGateway:
     def __init__(self) -> None:
         self.identities: dict[str, VerifiedIdentity] = {}
         self.codes: list[str] = []
+        self.states: list[str | None] = []
 
     def authorization_url(self, *, state: str, screen_hint: str | None = None, max_age: int | None = None) -> str:
         return f"https://auth.example.test/login?state={state}"
 
-    def exchange_code(self, *, code: str) -> VerifiedIdentity:
+    def exchange_code(self, *, code: str, state: str | None = None) -> VerifiedIdentity:
         self.codes.append(code)
+        self.states.append(state)
         try:
             return self.identities[code]
         except KeyError as error:
@@ -886,3 +888,103 @@ def test_delivery_transport_failure_returns_503(auth_api, monkeypatch) -> None:
     )
 
     assert response.status_code == 503
+
+
+# -- SSO OIDC (ee/auth): o callback real com o gateway OIDC e um IdP fake -------------------------------------------
+def _oidc_login(client: TestClient, oidc_gateway, idp, *, code: str = "code-1", **claims) -> tuple[str, "object"]:
+    """Faz /auth/login (state + cookie), o IdP devolve um id_token para esse state, e chama /auth/callback."""
+    from tests.unit.test_ee_oidc import sign
+
+    login_response = client.get("/auth/login", follow_redirects=False)
+    assert login_response.status_code == 302
+    query = parse_qs(urlparse(login_response.headers["location"]).query)
+    state = query["state"][0]
+    assert query["code_challenge_method"] == ["S256"] and query["nonce"] == [oidc_gateway.nonce(state)]
+    now = int(datetime.now(UTC).timestamp())
+    base = {"iss": "https://idp.example.com", "aud": "client-1", "sub": "sub-1", "email": "ana@example.com",
+            "email_verified": True, "nonce": oidc_gateway.nonce(state), "iat": now, "exp": now + 300}
+    idp.id_token = sign({**base, **claims})
+    return state, client.get(f"/auth/callback?code={code}&state={state}", follow_redirects=False)
+
+
+@pytest.fixture()
+def oidc_api(auth_api):
+    from tests.unit.test_ee_oidc import Idp, make_gateway
+
+    client, factory, _, delivery = auth_api
+    idp = Idp()
+    gateway = make_gateway(idp, factory)
+    client.app.state.auth_gateway = gateway
+    return client, factory, gateway, idp, delivery
+
+
+def _invite(factory, email: str) -> None:
+    from tests.unit.test_ee_oidc import add_invitation
+
+    add_invitation(factory, email)
+
+
+def test_oidc_callback_signs_in_an_invited_user_and_spends_the_state_cookie(oidc_api) -> None:
+    client, factory, gateway, idp, _ = oidc_api
+    _invite(factory, "ana@example.com")
+    state, response = _oidc_login(client, gateway, idp)
+    assert response.status_code == 302 and response.headers["location"].endswith("/login")
+    assert client.cookies.get("document_intelligence_session")
+    assert client.cookies.get("document_intelligence_login_state") is None  # cookie de uso único apagado no callback
+    assert idp.token_requests[0]["code_verifier"] == gateway.code_verifier(state)
+    with factory() as session:
+        user = session.scalar(select(User).where(User.email == "ana@example.com"))
+        identity = session.scalar(select(AuthIdentity))
+        assert identity.provider == "oidc" and identity.provider_subject == "sub-1" and identity.user_id == user.id
+    # o state já gasto não vale de novo (replay do callback)
+    replay = client.get(f"/auth/callback?code=code-2&state={state}", follow_redirects=False)
+    assert replay.headers["location"].endswith("/login?auth_error=state")
+    assert len(idp.token_requests) == 1
+
+
+def test_oidc_callback_links_the_invited_existing_user_instead_of_duplicating(oidc_api) -> None:
+    client, factory, gateway, idp, _ = oidc_api
+    with factory.begin() as session:
+        existing = User(email="ana@example.com")
+        session.add(existing)
+        session.flush()
+        existing_id = existing.id
+    _invite(factory, "ana@example.com")
+    _, response = _oidc_login(client, gateway, idp)
+    assert response.status_code == 302 and client.cookies.get("document_intelligence_session")
+    with factory() as session:
+        assert session.scalar(select(func.count()).select_from(User).where(User.email == "ana@example.com")) == 1
+        assert session.scalar(select(AuthIdentity.user_id)) == existing_id
+        me = session.scalar(select(UserSession.user_id))
+        assert me == existing_id
+
+
+def test_oidc_callback_rejects_a_user_without_invitation_and_leaves_no_user(oidc_api) -> None:
+    client, factory, gateway, idp, _ = oidc_api
+    _, response = _oidc_login(client, gateway, idp)
+    assert response.headers["location"].endswith("/login?auth_error=rejected")
+    assert client.cookies.get("document_intelligence_session") is None
+    with factory() as session:
+        assert session.scalar(select(func.count()).select_from(User)) == 0
+        assert session.scalar(select(func.count()).select_from(AuthIdentity)) == 0
+        assert session.scalar(select(func.count()).select_from(UserSession)) == 0
+
+
+def test_oidc_callback_with_a_forged_token_is_rejected_without_session(oidc_api) -> None:
+    client, factory, gateway, idp, _ = oidc_api
+    _invite(factory, "ana@example.com")
+    _, response = _oidc_login(client, gateway, idp, nonce="not-the-derived-nonce")
+    assert response.headers["location"].endswith("/login?auth_error=rejected")
+    assert client.cookies.get("document_intelligence_session") is None
+
+
+def test_oidc_password_routes_are_not_supported(oidc_api) -> None:
+    client, _, _, _, _ = oidc_api
+    response = client.post("/auth/password", json={"email": "ana@example.com", "password": "correct horse battery"})
+    assert response.status_code == 503
+
+
+def test_callback_passes_state_only_to_gateways_that_use_it(auth_api) -> None:
+    client, _, gateway, _ = auth_api
+    callback(client, gateway, code="plain", email="p@example.test", subject="p")
+    assert gateway.states == [None]

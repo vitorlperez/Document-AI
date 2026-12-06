@@ -422,7 +422,10 @@ def callback(
     if not code:
         return _login_error_redirect(request, "missing_code")
     try:
-        identity = request.app.state.auth_gateway.exchange_code(code=code)
+        gateway = request.app.state.auth_gateway
+        # The state was just compared with the (httponly, single-use) cookie; PKCE-based gateways derive verifier/nonce from it.
+        extra = {"state": state} if getattr(gateway, "uses_login_state", False) else {}
+        identity = gateway.exchange_code(code=code, **extra)
     except AuthenticationRateLimited:
         return _login_error_redirect(request, "rate_limited")
     except AuthenticationRejected:

@@ -75,6 +75,7 @@ def _truthy(value: object) -> bool:
 
 class OIDCAuthGateway:
     provider = PROVIDER
+    uses_login_state = True  # o callback passa o state verificado (verifier PKCE e nonce derivam dele)
 
     def __init__(
         self,

@@ -141,3 +141,15 @@ def test_license_never_logged(monkeypatch, license_key):
 def test_settings_loads_without_license_env(monkeypatch):
     monkeypatch.delenv("ENTERPRISE_LICENSE", raising=False)
     assert Settings(database_url=URL).enterprise_license is None
+
+
+def test_self_host_oidc_with_sso_license_reports_oidc(monkeypatch, license_key):
+    token = sign_token(license_key, features=("sso",))
+    client = _client(monkeypatch, deployment_mode="self_host", auth_provider="oidc", secret_key=SECRET_KEY,
+                     bootstrap_admin_email="first@example.com", enterprise_license=token,
+                     oidc_issuer="https://idp.example.com", oidc_client_id="c", oidc_client_secret="s",
+                     oidc_redirect_uri="https://app.example.com/api/auth/callback")
+    body = client.get("/meta/edition").json()
+    assert body == {"mode": "self_host", "auth_provider": "oidc", "billing_enabled": False, "signup": "invite_only",
+                    "ee_features": ["sso"]}
+    assert "idp.example.com" not in client.get("/meta/edition").text  # nenhum detalhe do IdP vaza
