@@ -223,7 +223,7 @@ class LocalAuthGateway:
     def authorization_url(self, *, state: str, screen_hint: str | None = None, max_age: int | None = None) -> str:
         raise AuthenticationUnavailable("hosted login is not available with AUTH_PROVIDER=local")
 
-    def exchange_code(self, *, code: str):
+    def exchange_code(self, *, code: str, state: str | None = None):
         raise AuthenticationUnavailable("hosted login is not available with AUTH_PROVIDER=local")
 
     def revoke_provider_session(self, *, session_id: str) -> None:

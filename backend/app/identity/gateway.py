@@ -24,10 +24,14 @@ class AuthGateway(Protocol):
     # Optional capability (not part of the structural contract): a gateway that sets ``supports_device_tokens = True``
     # (the local one) gets the browser's device cookie as ``authenticate_password(..., device_token=...)`` and may
     # return ``VerifiedIdentity.device_token`` for the route to set. Gateways that omit it never see either.
+    # Same for ``uses_login_state = True`` (the OIDC one): ``/auth/login`` hands ``authorization_url(state=R)`` a secret R
+    # that lives only in the httponly cookie; the gateway sends the IdP ``login_state(R)`` instead. The callback checks the
+    # URL state against ``login_state(cookie)`` and passes R to ``exchange_code(..., state=R)``, from which that gateway
+    # derives its PKCE verifier and nonce (a code+state copied from the URL is then useless without the cookie).
 
     def authorization_url(self, *, state: str, screen_hint: str | None = None, max_age: int | None = None) -> str: ...
 
-    def exchange_code(self, *, code: str) -> VerifiedIdentity | HostedAuthenticationRequired: ...
+    def exchange_code(self, *, code: str, state: str | None = None) -> VerifiedIdentity | HostedAuthenticationRequired: ...
 
     def authenticate_password(self, *, email: str, password: str, ip_address: str | None, user_agent: str | None): ...
 
@@ -74,4 +78,29 @@ def build_auth_gateway(settings: Settings, *, session_factory=None, email_delive
             session_factory=session_factory, email_delivery=email_delivery, app_url=settings.public_app_url or "",
             secret_key=secret_key,
         )
+    if settings.auth_provider == "oidc":
+        return _build_oidc_gateway(settings, session_factory)
     raise ValueError(f"unknown AUTH_PROVIDER: {settings.auth_provider!r}")
+
+
+def _build_oidc_gateway(settings: Settings, session_factory) -> AuthGateway:
+    """SSO OIDC (ee/auth): refuses to boot without a valid (or grace) license carrying the ``sso`` feature."""
+    from app.core.edition import current_edition, load_oidc_gateway_builder
+
+    if session_factory is None:
+        raise RuntimeError("AUTH_PROVIDER=oidc requires a database session factory")
+    edition = current_edition(settings)
+    if edition.mode != "enterprise" or edition.license is None or "sso" not in edition.license.features:
+        state = edition.license_state or "absent"
+        raise RuntimeError(
+            "AUTH_PROVIDER=oidc requires a valid ENTERPRISE_LICENSE with the `sso` feature "
+            f"(license state: {state}); use AUTH_PROVIDER=local or install a license that includes SSO")
+    missing = [name for name, value in (
+        ("OIDC_ISSUER", (settings.oidc_issuer or "").strip()),
+        ("OIDC_CLIENT_ID", (settings.oidc_client_id or "").strip()),
+        ("OIDC_CLIENT_SECRET", settings.oidc_client_secret.get_secret_value().strip() if settings.oidc_client_secret else ""),
+        ("OIDC_REDIRECT_URI", (settings.oidc_redirect_uri or "").strip()),
+    ) if not value]
+    if missing:
+        raise RuntimeError(f"AUTH_PROVIDER=oidc requires {', '.join(missing)}")
+    return load_oidc_gateway_builder()(settings, session_factory, edition)
