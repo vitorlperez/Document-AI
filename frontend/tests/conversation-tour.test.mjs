@@ -17,7 +17,7 @@ test("tour covers only what exists in the empty chat of a first-time user", () =
   assert.equal(targets.length, 7);
   // Steps for elements that only appear after the first answer must not come back.
   for (const target of ["suggestions", "sources", "answer-actions"]) assert.ok(!targets.includes(target), `step absent from the first-access empty chat: ${target}`);
-  assert.doesNotMatch(tour, /DOCX|ClickUp|ao lado da conversa|primeira resposta/);
+  assert.doesNotMatch(tour, /DOCX|ao lado da conversa|primeira resposta/);
 });
 
 test("post-answer elements no longer carry orphan data-tour anchors", () => {

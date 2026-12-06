@@ -165,6 +165,7 @@ test("friendly error reasons, never raw codes", () => {
   assert.match(errorMessage(item({ state: "partial_failure", error_code: "provider_error", failed: 2, queryable: true })), /ferramenta conectada/);
   assert.doesNotMatch(errorMessage(item({ state: "failed", error_code: "provider_error" })), /provider_error/);
   assert.match(errorMessage(item({ state: "failed", error_code: "weird_code" })), /erro inesperado/);
+  assert.match(errorReason("provider_unavailable"), /não está mais disponível/);
   assert.equal(errorReason(null), null);
 });
 test("skipped is optional (default 0) and never counts as a failure", () => {

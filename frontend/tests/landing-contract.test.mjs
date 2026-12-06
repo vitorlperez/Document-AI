@@ -24,7 +24,7 @@ const literals = [
   "Todas as ferramentas", "O que ficou definido para a primeira entrega?", "Escopo do projeto.pdf", "Reunião de alinhamento", "Cronograma de entregas",
   "INTEGRAÇÕES DISPONÍVEIS", "1 lugar para perguntar.", "Conecte o que sua equipe já usa. Os arquivos originais permanecem nas suas ferramentas.",
   "COMO FUNCIONA", "Seus arquivos continuam onde estão.", "As respostas ficam mais perto.",
-  "Conecte as fontes", "Escolha materiais compartilháveis no Google Drive, OneDrive, Notion, SharePoint ou ClickUp. As conexões são de leitura e preservam os originais.",
+  "Conecte as fontes", "Escolha materiais compartilháveis no Google Drive, OneDrive, Notion ou SharePoint. As conexões são de leitura e preservam os originais.",
   "Aguarde a sincronização", "O Arquivio processa o conteúdo selecionado em segundo plano. A consulta considera o que já foi sincronizado e indexado.",
   "Pergunte com contexto", "Defina o escopo, faça sua pergunta e confira os documentos que sustentam a resposta.",
   "Todos na organização podem consultar o conteúdo sincronizado. Selecione apenas materiais compartilháveis com a equipe.",

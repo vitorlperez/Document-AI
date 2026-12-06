@@ -1,6 +1,7 @@
 # ADR-0019: Conector ClickUp (tarefas e Docs, somente leitura)
 
-- **Status:** Aprovado e implementado; piloto em workspace real pendente (credenciais do app OAuth)
+- **Status:** substituída — ClickUp removido em 2026-12-05
+- **Status anterior:** Aprovado e implementado; piloto em workspace real pendente (credenciais do app OAuth)
 - **Nota (2026-10-11):** D3 foi **parcialmente superada** pela ADR-0020: a leitura segue como padrão e o agente/MCP continuam somente leitura, mas há uma exceção de escrita pontual — criar uma tarefa a partir de uma resposta, só por ação humana aprovada.
 - **Data:** 2026-10-07
 - **Decisor:** produto (usuário), com os demais defaults desta ADR

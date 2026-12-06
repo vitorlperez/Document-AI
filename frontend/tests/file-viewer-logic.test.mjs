@@ -14,7 +14,7 @@ test("viewerFor maps file type to the renderer", () => {
   assert.equal(viewerFor({ mime_type: PDF_MIME, file_available: true, file_content_type: PDF_MIME }), "pdf");
   assert.equal(viewerFor({ mime_type: "application/vnd.google-apps.document", file_available: true, file_content_type: PDF_MIME }), "pdf");
   assert.equal(viewerFor({ mime_type: DOCX_MIME, file_available: true, file_content_type: DOCX_MIME }), "docx");
-  // spreadsheets, slides, csv and Notion/ClickUp use the extracted text; the backend may still offer a PDF export for Google natives
+  // spreadsheets, slides, csv and Notion use the extracted text; the backend may still offer a PDF export for Google natives
   assert.equal(viewerFor({ mime_type: SHEET, file_available: true, file_content_type: PDF_MIME }), "text");
   assert.equal(viewerFor({ mime_type: SLIDES, file_available: true, file_content_type: PDF_MIME }), "text");
   assert.equal(viewerFor({ mime_type: "text/csv", file_available: false, file_content_type: null }), "text");

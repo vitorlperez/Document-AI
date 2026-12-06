@@ -11,8 +11,8 @@ export type DocumentView = {
 export type ViewerKind = "pdf" | "docx" | "text";
 
 /**
- * Original-file renderers exist for PDF (any provider, Google Docs exported as PDF) and DOCX. Spreadsheets, slides, Notion and
- * ClickUp stay on the extracted text (no download), which is also where any failed original falls back to.
+ * Original-file renderers exist for PDF (any provider, Google Docs exported as PDF) and DOCX. Spreadsheets, slides and Notion
+ * stay on the extracted text (no download), which is also where any failed original falls back to.
  */
 export function viewerFor(view: Pick<DocumentView, "mime_type" | "file_available" | "file_content_type">): ViewerKind {
   if (!view.file_available) return "text";

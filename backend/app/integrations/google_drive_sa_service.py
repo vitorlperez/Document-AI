@@ -564,28 +564,6 @@ class DriveSaConnectionService(OAuthConnectionServiceBase):
                 self.audit(
                     source, source.connected_by_user_id, "drive_sa.folder_access_lost", link.id
                 )
-                from app.notifications.models import Notification
-                from app.organizations.models import Membership, MembershipRole
-
-                admins = self.session.scalars(
-                    select(Membership.user_id).where(
-                        Membership.organization_id == source.organization_id,
-                        Membership.is_active.is_(True),
-                        Membership.role.in_([MembershipRole.OWNER, MembershipRole.ADMIN]),
-                    )
-                )
-                # Notification fields follow the existing product model (metadata only).
-                for admin in admins:
-                    self.session.add(
-                        Notification(
-                            organization_id=source.organization_id,
-                            user_id=admin,
-                            kind="drive_access_lost",
-                            title="Acesso à pasta removido",
-                            body="Recompartilhe a pasta com o robô da empresa.",
-                            data={"source_id": str(source.id), "link_id": str(link.id)},
-                        )
-                    )
             link.last_checked_at = now
             link.last_error_code = "not_shared"
             self.hide(link)

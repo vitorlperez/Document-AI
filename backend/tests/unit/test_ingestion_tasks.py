@@ -230,10 +230,11 @@ def _run_remote_fault(monkeypatch, error, max_retries):
             return None
 
         def discover(self, **kwargs) -> list[DiscoveredDocument]:
+            from app.integrations.base import ProviderNotConfigured
             from app.integrations.errors import SourceRemoteUnauthorized
             from app.integrations.http import RemoteThrottled
             assert "known_documents" in kwargs
-            if isinstance(error, (RemoteThrottled, SourceRemoteUnauthorized)):
+            if isinstance(error, (RemoteThrottled, SourceRemoteUnauthorized, ProviderNotConfigured)):
                 raise error
             return [
                 DiscoveredDocument(
@@ -335,3 +336,12 @@ def test_openai_post_maps_401_and_403_to_auth_error(monkeypatch):
     with pytest.raises(Exception) as excinfo:
         provider_with(500)._post("/v1/embeddings", {"input": ["x"]})
     assert not isinstance(excinfo.value, AIProviderAuthError)
+
+
+def test_legacy_clickup_provider_fails_the_job_without_retrying(monkeypatch):
+    """A `clickup` source left in the database has no adapter any more: no retry loop, no crash."""
+    from app.integrations.base import ProviderNotConfigured
+    result, _session, failed, released, source = _run_remote_fault(
+        monkeypatch, ProviderNotConfigured("integration provider is not configured: clickup"), 3)
+    assert result.successful() and source.status == "connected"
+    assert failed[0][1] == "provider_unavailable" and not released

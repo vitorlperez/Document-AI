@@ -54,7 +54,7 @@ def test_library_overview_scoped_by_provider_and_member_only(corpus):  # noqa: F
     assert 1 <= len(both['suggested_questions']) <= 5
     notion = client.get(f'/organizations/{org}/library/overview', params={'providers': ['notion']}).json()
     assert notion['document_count'] == 1
-    assert client.get(f'/organizations/{org}/library/overview', params={'providers': ['clickup']}).json()[
+    assert client.get(f'/organizations/{org}/library/overview', params={'providers': ['onedrive']}).json()[
         'suggested_questions'] == []
     assert client.get(f'/organizations/{uuid4()}/library/overview').status_code in {403, 404}
 

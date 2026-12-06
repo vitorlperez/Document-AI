@@ -1,6 +1,7 @@
 # ADR-0020: Escrita pontual no ClickUp — criar tarefa a partir de uma resposta
 
-- **Status:** Aprovado e implementado; piloto em workspace real pendente
+- **Status:** substituída — ClickUp removido em 2026-12-05
+- **Status anterior:** Aprovado e implementado; piloto em workspace real pendente
 - **Data:** 2026-10-11
 - **Decisor:** produto (usuário), com os demais defaults desta ADR
 - **Supera parcialmente:** ADR-0019 D3 ("somente leitura"). A leitura continua sendo o modo padrão do conector; esta ADR abre **uma única exceção de escrita**.
