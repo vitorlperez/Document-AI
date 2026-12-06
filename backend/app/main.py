@@ -20,7 +20,6 @@ from app.api.auth import current_user
 from app.api.auth import router as auth_router
 from app.api.billing import public_router as plans_router
 from app.api.billing import router as billing_router
-from app.api.clickup_tasks import router as clickup_tasks_router
 from app.api.conversations import router as conversations_router
 from app.api.document_view import router as document_view_router
 from app.api.drive_sa import router as drive_sa_router
@@ -205,7 +204,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(spaces_router, dependencies=authenticated)
     app.include_router(answer_feedback_router, dependencies=authenticated)
     app.include_router(answer_export_router, dependencies=authenticated)
-    app.include_router(clickup_tasks_router, dependencies=authenticated)
     app.include_router(conversations_router, dependencies=authenticated)
     app.include_router(overview_router, dependencies=authenticated)
     app.include_router(evidence_router, dependencies=authenticated)
