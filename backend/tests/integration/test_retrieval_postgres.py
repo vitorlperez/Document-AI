@@ -115,5 +115,23 @@ def test_filters_and_pagination_on_real_postgres(engine):  # noqa: F811
         assert len(search(provider="google_drive")) == 3 and search(provider="sharepoint") == []
         first = tools.run_list_documents(session, Principal(a.organization_id, a.user_id, "mcp", ALL_SCOPES),
                                          str(a.folder_id))
-        assert [d["title"] for d in first["documents"]] == sorted(d["title"] for d in first["documents"])
         assert first["next_cursor"] is None and len(first["documents"]) == 3
+        # Order is the database's (collation-dependent, e.g. 'f0.pdf' < 'Flt plano.pdf' in en_US.utf8): never compare
+        # with Python's sorted(). The keyset predicate (name > x OR name = x AND id > y) runs in SQL on the same column
+        # with the same collation as ORDER BY name, id, so walking pages of 2 must reproduce that exact order.
+        from sqlalchemy import select
+
+        sql_order = [row for row in session.execute(
+            select(Document.id).where(Document.workspace_folder_id == a.folder_id).order_by(Document.name, Document.id))]
+        sql_order = [row[0] for row in sql_order]
+        service, walked, after = RetrievalService(session), [], None
+        while True:
+            items, more = service.list_documents(
+                scope=principal.scope, user_id=a.user_id, selection=selection, folder_id=a.folder_id,
+                after=after, limit=2)
+            walked += [item.document_id for item in items]
+            if not more:
+                break
+            after = (items[-1].title, items[-1].document_id)
+        assert walked == sql_order and len(set(walked)) == 3
+        assert {d["id"] for d in first["documents"]} == {str(item) for item in walked}
