@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { CLOUD_EDITION, billingUiVisible, hostedLoginVisible, isSelfHost, landingGate, normalizeEdition } from "../app/product/edition-model.mjs";
+import { CLOUD_EDITION, billingUiVisible, hostedLoginVisible, isSelfHost, landingGate, normalizeEdition, ssoOnlyLogin } from "../app/product/edition-model.mjs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BillingGate, HostedLoginGate, LandingGate } from "../app/product/edition-gate.tsx";
@@ -45,6 +45,14 @@ test("self_host (ou cloud sem provedor de cobrança): planos, checkout e upgrade
 test("auth local esconde o botão hospedado (SSO/WorkOS); workos mantém", () => {
   assert.equal(hostedLoginVisible(SELF_HOST), false);
   assert.equal(hostedLoginVisible({ ...SELF_HOST, auth_provider: "workos" }), true);
+});
+
+test("auth oidc (enterprise): contrato aceito, botão hospedado visível e login só por SSO", () => {
+  const OIDC = { ...SELF_HOST, auth_provider: "oidc", ee_features: ["sso"] };
+  assert.deepEqual(normalizeEdition(OIDC), OIDC);
+  assert.equal(hostedLoginVisible(OIDC), true);
+  assert.equal(ssoOnlyLogin(OIDC), true);
+  for (const other of [SELF_HOST, CLOUD_EDITION, null, undefined]) assert.equal(ssoOnlyLogin(other), false);
 });
 
 test("plano community: rótulo 'Community', sem pill de trial/somente-leitura", () => {

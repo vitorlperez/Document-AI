@@ -35,7 +35,7 @@ class FakeAuthGateway:
 
 
 @pytest.fixture()
-def postgres_api(test_database_url: str, monkeypatch: pytest.MonkeyPatch) -> Generator[
+def postgres_api(test_database_url: str, cloud_mode: None, monkeypatch: pytest.MonkeyPatch) -> Generator[
     tuple[TestClient, sessionmaker[Session]], None, None
 ]:
     monkeypatch.setenv("DATABASE_URL", test_database_url)

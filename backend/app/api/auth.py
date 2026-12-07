@@ -342,6 +342,8 @@ def login(
     force_reauthentication: bool = False,
 ) -> RedirectResponse:
     settings = request.app.state.settings
+    # `state` is the browser-bound login secret (cookie). A gateway with `uses_login_state` (OIDC) sends the IdP only
+    # HMAC(state), so a code+state copied from the URL is useless without this httponly cookie.
     state = secrets.token_urlsafe(32)
     force_reauthentication = force_reauthentication or request.cookies.get("document_intelligence_force_reauthentication") == "1"
     try:
@@ -351,7 +353,11 @@ def login(
             max_age=0 if force_reauthentication else None,
         )
     except AuthenticationUnavailable as error:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="authentication unavailable") from error
+        # Browser navigation (the "Entrar com SSO" button): never raw JSON, same mapped reason as the callback.
+        # AuthenticationUnavailable messages are fixed strings (no secrets), so the cause is safe to log for the operator.
+        # It goes in the message: JsonFormatter only serializes an allow-list of `extra` fields.
+        auth_logger.warning("auth login unavailable: %s", error, extra={"reason": "unavailable"})
+        return _login_error_redirect(request, "unavailable")
     response = RedirectResponse(authorization_url, status_code=status.HTTP_302_FOUND)
     response.set_cookie(
         settings.auth_login_state_cookie_name,
@@ -412,8 +418,11 @@ def callback(
         # The code is unbound to any login attempt of ours, so never exchange it: restart the flow instead.
         auth_logger.info("auth callback without state; restarting login", extra={"reason": "authkit_initiated"})
         return _restart_login_redirect(request)
-    expected_state = request.cookies.get(settings.auth_login_state_cookie_name)
-    if state is None or not expected_state or not secrets.compare_digest(state, expected_state):
+    gateway = request.app.state.auth_gateway
+    uses_login_state = getattr(gateway, "uses_login_state", False)
+    cookie_state = request.cookies.get(settings.auth_login_state_cookie_name)
+    expected_state = (gateway.login_state(cookie_state) if uses_login_state else cookie_state) if cookie_state else None
+    if state is None or not expected_state or not secrets.compare_digest(state.encode(), expected_state.encode()):
         auth_logger.warning("auth callback state mismatch", extra={"reason": "state", "has_cookie": bool(expected_state)})
         return _login_error_redirect(request, "state")
     if error:
@@ -422,14 +431,16 @@ def callback(
     if not code:
         return _login_error_redirect(request, "missing_code")
     try:
-        identity = request.app.state.auth_gateway.exchange_code(code=code)
+        # PKCE-based gateways get the cookie secret (never the URL state): verifier and nonce derive from it.
+        extra = {"state": cookie_state} if uses_login_state else {}
+        identity = gateway.exchange_code(code=code, **extra)
     except AuthenticationRateLimited:
         return _login_error_redirect(request, "rate_limited")
     except AuthenticationRejected:
         auth_logger.warning("auth callback code rejected", extra={"reason": "rejected"})
         return _login_error_redirect(request, "rejected")
-    except AuthenticationUnavailable:
-        auth_logger.warning("auth callback exchange unavailable", extra={"reason": "unavailable"})
+    except AuthenticationUnavailable as unavailable:
+        auth_logger.warning("auth callback exchange unavailable: %s", unavailable, extra={"reason": "unavailable"})
         return _login_error_redirect(request, "unavailable")
     if isinstance(identity, PendingEmailVerification):
         return _login_error_redirect(request, "verification_required")

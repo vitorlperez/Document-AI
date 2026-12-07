@@ -27,7 +27,9 @@ from app.organizations.service import MembershipAlreadyExists, OrganizationServi
 from app.workspaces.models import WorkspaceFolder
 from app.workspaces.service import WorkspaceService
 
-pytestmark = pytest.mark.postgres
+# Criar organização/membro livremente é comportamento do modo cloud; self_host é só por convite (ADR-0024, gate coberto
+# em tests/api/test_self_host_invite_gate.py). O modo é escolhido aqui, não herdado do shell.
+pytestmark = [pytest.mark.postgres, pytest.mark.usefixtures("cloud_mode")]
 
 
 @pytest.fixture()

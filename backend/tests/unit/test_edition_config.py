@@ -112,3 +112,72 @@ def test_cloud_boots_without_a_secret_key_in_every_environment():
     for environment in ("development", "staging", "production"):
         extra = {**PROXY, "workos_api_key": "sk_test_x", "workos_client_id": "client_x"} if environment == "production" else {}
         assert make(environment=environment, **extra).secret_key is None
+
+
+# -- AUTH_PROVIDER=oidc (ee/auth, T12) --------------------------------------------------------------------------
+OIDC = {
+    "deployment_mode": "self_host", "billing_provider": "none", "auth_provider": "oidc", "bootstrap_admin_email": "a@example.com",
+    "secret_key": GOOD_KEY, "oidc_issuer": "https://idp.example.com", "oidc_client_id": "client-1",
+    "oidc_client_secret": "shh", "oidc_redirect_uri": "https://app.example.com/api/auth/callback",
+}
+
+
+def _license(monkeypatch, *, days_to_expiry: int, features=("sso",)) -> str:
+    import base64
+    import json
+    from datetime import UTC, datetime, timedelta
+
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    import ee.license.verify as verify_module
+
+    def b64(data: bytes) -> str:
+        return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+    key = Ed25519PrivateKey.generate()
+    raw_key = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    monkeypatch.setattr(verify_module, "PUBLIC_KEYS", [base64.b64encode(raw_key).decode()])
+    today = datetime.now(UTC).date()
+    raw = json.dumps({"v": 1, "license_id": "lic_t", "customer": "ACME", "issued_at": "2026-01-01",
+                      "expires_at": (today + timedelta(days=days_to_expiry)).isoformat(), "max_active_users": 10,
+                      "features": list(features), "instance_id": None}, separators=(",", ":")).encode()
+    return f"ARQV1.{b64(raw)}.{b64(key.sign(raw))}"
+
+
+def test_oidc_settings_load_without_license_or_secrets_in_self_host():
+    """Worker, Beat and MCP load Settings with AUTH_PROVIDER=oidc and none of the OIDC secrets."""
+    s = make(deployment_mode="self_host", billing_provider="none", auth_provider="oidc", bootstrap_admin_email="a@example.com")
+    assert s.auth_provider == "oidc" and s.oidc_issuer is None and s.oidc_scopes == "openid email profile"
+
+
+@pytest.mark.parametrize("mode", ["cloud"])
+def test_oidc_is_refused_outside_self_host(mode):
+    with pytest.raises(ValidationError, match="AUTH_PROVIDER=oidc requires DEPLOYMENT_MODE=self_host"):
+        make(deployment_mode=mode, auth_provider="oidc")
+
+
+def test_oidc_client_secret_is_hidden():
+    assert "shh" not in repr(make(**OIDC))
+
+
+@pytest.mark.parametrize("license_kwargs", [
+    {"days_to_expiry": 100, "features": ("audit_panel",)},   # licença válida sem a feature sso
+    {"days_to_expiry": -40},                                 # vencida além da carência de 30 dias
+], ids=["sem-sso", "vencida-alem-da-carencia"])
+def test_oidc_boot_refuses_license_without_sso_or_expired(monkeypatch, license_kwargs):
+    settings = make(**OIDC, enterprise_license=_license(monkeypatch, **license_kwargs))
+    with pytest.raises(RuntimeError, match="ENTERPRISE_LICENSE with the `sso` feature"):
+        build_auth_gateway(settings, session_factory=object())
+
+
+def test_oidc_boot_refuses_without_license():
+    with pytest.raises(RuntimeError, match=r"ENTERPRISE_LICENSE with the `sso` feature \(license state: absent\)"):
+        build_auth_gateway(make(**OIDC), session_factory=object())
+
+
+@pytest.mark.parametrize("missing", ["oidc_issuer", "oidc_client_id", "oidc_client_secret", "oidc_redirect_uri"])
+def test_oidc_boot_requires_issuer_client_and_redirect(monkeypatch, missing):
+    settings = make(**{**OIDC, missing: None}, enterprise_license=_license(monkeypatch, days_to_expiry=100))
+    with pytest.raises(RuntimeError, match=missing.upper()):
+        build_auth_gateway(settings, session_factory=object())
