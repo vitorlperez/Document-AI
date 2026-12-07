@@ -1,5 +1,6 @@
 """Evidence retrieval without generation, always tenant/member scoped (search and fetch tools)."""
 
+import re
 import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
@@ -23,11 +24,41 @@ from app.workspaces.models import WorkspaceFolder
 
 MAX_FETCH_CHARS = 100_000  # Claude tolerates ~150k characters per tool result
 MAX_SEARCH_LIMIT = 20
+LIST_DOCUMENTS_PAGE = 50
 SNIPPET_CHARS = 400
 CANDIDATES_PER_RESULT = 5  # lexical chunks fetched per requested hit; hybrid.py derives its depth from this
 
 # One ranked chunk row: (Document, DocumentChunk, score, DataSource.provider, WorkspaceFolder.source_id)
 ChunkRow = Row[tuple[Document, DocumentChunk, float, str | None, UUID]]
+
+
+def _tail_join(left: str, right: str) -> str:
+    """``join_overlapping_text(left, right)`` in time proportional to ``right``, not to ``left``.
+
+    The join only reads the whole ``left`` for the two substring checks (C-speed ``in``) and, for the overlap, its last
+    ``len(right words)`` tokens. So the overlap runs on a tail of ``left`` that starts at a word boundary and holds at
+    least that many whole words (grown until it does), and the untouched head is glued back. Same result as the
+    reference join; the tests compare both on a 300k document.
+    """
+    if right in left:
+        return left
+    if left in right:
+        return right
+    need = len(re.findall(r"\S+", right)) + 1
+    size = 2 * len(right) + 64
+    while size < len(left):
+        tail = left[-size:]
+        match = re.search(r"\s", tail)
+        if match is not None:
+            tail_start = len(left) - size + match.end()
+            tail = left[tail_start:]
+            if len(re.findall(r"\S+", tail)) >= need:
+                joined = join_overlapping_text(tail, right)
+                if joined.startswith(tail.rstrip()):  # defensive: the join only ever extends or trims trailing blanks
+                    return left[:tail_start] + joined
+                break
+        size *= 2
+    return join_overlapping_text(left, right)
 
 
 def candidate_depth(limit: int) -> int:
@@ -70,13 +101,40 @@ class FetchedDocument:
     mime_type: str
     modified_at: datetime | None
     truncated: bool
+    offset: int = 0
+    total_chars: int = 0
+    next_offset: int | None = None
+    content_version: str = ""  # Document.content_hash: lets a reader notice a change between pages
+
+
+class InvalidOffset(ValueError):
+    """Offset outside the assembled text (raised only after the document was found in scope)."""
+
+
+@dataclass(frozen=True)
+class SearchFilters:
+    provider: str | None = None  # DataSource.provider of the folder's source
+    modified_after: datetime | None = None  # Document.modified_at >= value; NULL modified_at never matches
+
+
+@dataclass(frozen=True)
+class DocumentListing:
+    document_id: UUID
+    title: str
+    url: str
+    mime_type: str
+    modified_at: datetime | None
+    provider: str | None
 
 
 class RetrievalService:
     def __init__(self, session: Session):
         self.session = session
 
-    def _scoped(self, scope: OrganizationScope, selection: QuestionSelection, access: SpaceAccess):
+    def _scoped(
+        self, scope: OrganizationScope, selection: QuestionSelection, access: SpaceAccess,
+        search_filters: SearchFilters | None = None,
+    ):
         filters = [
             Document.organization_id == scope.organization_id,
             ids_clause(self.session, Document.workspace_folder_id, selection.all_folder_ids),
@@ -88,11 +146,22 @@ class RetrievalService:
         ]
         if selection.document_ids is not None:
             filters.append(ids_clause(self.session, Document.id, selection.document_ids))
+        if search_filters is not None:
+            if search_filters.provider is not None:
+                filters.append(Document.workspace_folder_id.in_(
+                    select(WorkspaceFolder.id).join(DataSource, DataSource.id == WorkspaceFolder.source_id).where(
+                        DataSource.organization_id == scope.organization_id,
+                        WorkspaceFolder.organization_id == scope.organization_id,
+                        DataSource.provider == search_filters.provider,
+                    )
+                ))
+            if search_filters.modified_after is not None:
+                filters.append(Document.modified_at >= search_filters.modified_after)
         return filters
 
     def search(
         self, *, scope: OrganizationScope, user_id: UUID, query: str, selection: QuestionSelection | None,
-        limit: int = 10,
+        limit: int = 10, filters: SearchFilters | None = None,
     ) -> list[SearchHit]:
         LibraryService(self.session).require_member(scope=scope, user_id=user_id)
         access = SpaceAccessResolver(self.session).resolve(scope=scope, user_id=user_id)
@@ -100,15 +169,15 @@ class RetrievalService:
         if not terms or selection is None or not selection.all_folder_ids:
             return []
         limit = max(1, min(limit, MAX_SEARCH_LIMIT))
-        rows = self._lexical_chunks(scope, selection, access, terms, depth=candidate_depth(limit))
+        rows = self._lexical_chunks(scope, selection, access, terms, depth=candidate_depth(limit), filters=filters)
         return self._to_hits(rows, terms, access, limit=limit)
 
     def _lexical_chunks(
         self, scope: OrganizationScope, selection: QuestionSelection, access: SpaceAccess, terms: list[str], *,
-        depth: int,
+        depth: int, filters: SearchFilters | None = None,
     ) -> list[ChunkRow]:
         """Top ``depth`` chunks as ``(Document, DocumentChunk, rank, provider, source_id)``: rank desc, name, id, position."""
-        filters = self._scoped(scope, selection, access)
+        filters = self._scoped(scope, selection, access, filters)
         if self.session.bind is not None and self.session.bind.dialect.name == "postgresql":
             # v2 (config arquivio: unaccent + simple) with fallback to the old column while v2 is NULL (ADR-0025)
             joined = " | ".join(terms)
@@ -155,7 +224,7 @@ class RetrievalService:
 
     def fetch(
         self, *, scope: OrganizationScope, user_id: UUID, document_id: UUID,
-        selection: QuestionSelection | None, max_chars: int = MAX_FETCH_CHARS,
+        selection: QuestionSelection | None, max_chars: int = MAX_FETCH_CHARS, offset: int = 0,
     ) -> FetchedDocument | None:
         LibraryService(self.session).require_member(scope=scope, user_id=user_id)
         if selection is None or (selection.document_ids is not None and document_id not in selection.document_ids):
@@ -181,12 +250,52 @@ class RetrievalService:
             .where(DocumentChunk.document_id == document.id, DocumentChunk.organization_id == scope.organization_id)
             .order_by(DocumentChunk.position)
         ):
-            text = join_overlapping_text(text, chunk_text) if text else chunk_text
-            if len(text) > max_chars:
-                break
+            text = _tail_join(text, chunk_text) if text else chunk_text
         clean = strip_invisible(text)
+        if offset < 0 or offset > len(clean):
+            raise InvalidOffset
+        end = offset + max_chars
         return FetchedDocument(
-            document_id=document.id, title=document.name, url=document.source_url, text=clean[:max_chars],
+            document_id=document.id, title=document.name, url=document.source_url, text=clean[offset:end],
             source_provider=provider, mime_type=document.mime_type, modified_at=document.modified_at,
-            truncated=len(clean) > max_chars,
+            truncated=len(clean) > end, offset=offset, total_chars=len(clean),
+            next_offset=end if len(clean) > end else None, content_version=document.content_hash,
         )
+
+    def list_documents(
+        self, *, scope: OrganizationScope, user_id: UUID, selection: QuestionSelection | None, folder_id: UUID,
+        after: tuple[str, UUID] | None = None, limit: int = LIST_DOCUMENTS_PAGE,
+    ) -> tuple[list[DocumentListing], bool] | None:
+        """One page of indexed, readable documents of a folder by (name, id); ``None`` when the folder is not in scope."""
+        LibraryService(self.session).require_member(scope=scope, user_id=user_id)
+        if selection is None or folder_id not in selection.all_folder_ids:
+            return None
+        access = SpaceAccessResolver(self.session).resolve(scope=scope, user_id=user_id)
+        filters = [
+            Document.organization_id == scope.organization_id,
+            Document.workspace_folder_id == folder_id,
+            readable_document_clause(self.session, access),
+            Document.index_status == "indexed",
+            DataSource.organization_id == scope.organization_id,
+        ]
+        if selection.document_ids is not None:
+            filters.append(ids_clause(self.session, Document.id, selection.document_ids))
+        if after is not None:
+            name, last_id = after
+            filters.append(or_(Document.name > name, and_(Document.name == name, Document.id > last_id)))
+        rows = self.session.execute(
+            select(Document, DataSource.provider)
+            .join(WorkspaceFolder, WorkspaceFolder.id == Document.workspace_folder_id)
+            .join(DataSource, DataSource.id == WorkspaceFolder.source_id)
+            .where(*filters).order_by(Document.name, Document.id).limit(limit + 1)
+        ).all()
+        listings = [
+            DocumentListing(
+                document_id=document.id, title=document.name, url=document.source_url, mime_type=document.mime_type,
+                modified_at=document.modified_at, provider=provider,
+            )
+            for document, provider in rows[:limit]
+        ]
+        if not listings and after is None and selection.document_ids is not None:
+            return None  # a key restricted to nodes sees only folders that hold one of them (as list_sources)
+        return listings, len(rows) > limit

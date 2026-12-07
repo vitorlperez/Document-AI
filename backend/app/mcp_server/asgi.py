@@ -127,15 +127,23 @@ def build_mcp_app(settings: Settings, session_factory, rate_limiter: RateLimiter
             with session_factory() as session:
                 if name == "search":
                     result = tools.run_search(
-                        session, principal, arguments["query"], arguments.get("space_ids"), embedder=embedder)
+                        session, principal, arguments["query"], arguments.get("space_ids"),
+                        limit=arguments.get("limit", tools.SEARCH_LIMIT), cursor=arguments.get("cursor"),
+                        provider=arguments.get("provider"), modified_after=arguments.get("modified_after"),
+                        embedder=embedder)
                     count = len(result["results"])
                 elif name == "fetch":
-                    result = tools.run_fetch(session, principal, arguments["id"])
+                    result = tools.run_fetch(session, principal, arguments["id"], arguments.get("offset", 0))
                     count = 1
                     document_id = result["id"]
-                else:
+                elif name == "list_sources":
                     result = tools.run_list_sources(session, principal)
                     count = len(result["sources"])
+                elif name == "list_documents":
+                    result = tools.run_list_documents(session, principal, arguments["source_id"], arguments.get("cursor"))
+                    count = len(result["documents"])
+                else:  # never fall through to another tool
+                    raise tools.ToolNotFound
         except tools.ToolNotFound:
             status, result = "denied", None
         except InsufficientScope:

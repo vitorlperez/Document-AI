@@ -1,6 +1,6 @@
 # Serviço MCP remoto (somente leitura)
 
-Endpoint Streamable HTTP stateless (`/mcp`) que expõe `search`, `fetch` e `list_sources`. É um *resource server* OAuth: o AuthKit (WorkOS) emite os tokens; o Arquivio só os valida.
+Endpoint Streamable HTTP stateless (`/mcp`) que expõe `search`, `fetch`, `list_sources` e `list_documents`. É um *resource server* OAuth: o AuthKit (WorkOS) emite os tokens; o Arquivio só os valida.
 
 ## Railway (6º serviço)
 
@@ -36,7 +36,7 @@ Connect → CIMD habilitado; Resource Indicator = `MCP_RESOURCE_URL`; DCR habili
 
 ## Limites e observabilidade
 
-- Timeout do proxy ≥ 60 s; resultado de tool ≤ 100.000 caracteres (`MAX_FETCH_CHARS`); tools só fazem SQL.
+- Timeout do proxy ≥ 60 s; resultado de tool ≤ 100.000 caracteres (`MAX_FETCH_CHARS`); tools só fazem SQL. `fetch` lê documentos longos em páginas de 100.000 caracteres (`offset`, `next_offset`, `total_chars`, `content_version`). `search` aceita `limit` (1–20), `cursor`, `provider` e `modified_after`; cada página refaz a busca (1 embedding da cota) sobre uma janela fixa de 20 resultados. `list_documents(source_id, cursor)` lista 50 documentos por página. Cursor inválido, id estranho, offset fora do texto e fonte fora do escopo respondem o mesmo erro genérico `not found`; o escopo é sempre reaplicado no servidor.
 - Cada chamada gera uma linha em `api_audit_events` (`channel='mcp'`) sem conteúdo. Alerte sobre taxa de 401/403/429 e p95.
 - O MCP **não** deve rodar em plano que adormece: use Railway.
 - Habilitação: Owner/Admin liga `PUT /organizations/{id}/mcp-settings {"mcp_enabled": true}`; cada membro vincula sua organização com `PUT /organizations/{id}/mcp-connection`.

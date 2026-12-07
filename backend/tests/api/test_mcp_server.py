@@ -107,7 +107,7 @@ def test_health_is_public(client):
 def test_only_three_read_only_tools_are_listed(client, world):
     _a, _b, token_a, _tb = world
     tools = rpc(client, token_a, "tools/list")["result"]["tools"]
-    assert {t["name"] for t in tools} == {"search", "fetch", "list_sources"}
+    assert {t["name"] for t in tools} == {"search", "fetch", "list_sources", "list_documents"}
     assert all(t["annotations"]["readOnlyHint"] is True and t["annotations"]["openWorldHint"] is False
                and t["annotations"]["destructiveHint"] is False for t in tools)
 
@@ -202,7 +202,7 @@ def test_plan_c_static_api_key_works_when_enabled_and_stays_scoped(factory, priv
     key_a, revoked = mint_key(factory, a), mint_key(factory, a, revoked=True)
     only_search = mint_key(factory, b, scopes={"search:read"})
     with _make_client(factory, private_key, static_keys=True) as static:
-        assert [t["name"] for t in rpc(static, key_a, "tools/list")["result"]["tools"]] == ["search", "fetch", "list_sources"]
+        assert [t["name"] for t in rpc(static, key_a, "tools/list")["result"]["tools"]] == ["search", "fetch", "list_sources", "list_documents"]
         assert call(static, key_a, "search", {"query": "Aurora"})["result"]["structuredContent"]["results"]
         assert call(static, key_a, "search", {"query": "Zenite"})["result"]["structuredContent"]["results"] == []
         assert call(static, only_search, "fetch", {"id": str(b.document_id)})["result"]["isError"] is True
@@ -278,7 +278,7 @@ def test_local_provider_refuses_external_oauth_tokens_but_serves_static_keys(fac
         forged = _token(private_key, str(a.user_id))
         assert rpc_raw(local, forged, "tools/list").status_code == 401
         key = mint_key(factory, a)  # static organization keys keep working on a local instance
-        assert [t["name"] for t in rpc(local, key, "tools/list")["result"]["tools"]] == ["search", "fetch", "list_sources"]
+        assert [t["name"] for t in rpc(local, key, "tools/list")["result"]["tools"]] == ["search", "fetch", "list_sources", "list_documents"]
     with _make_client(factory, private_key, auth_provider="workos") as hosted:  # control: same setup, hosted provider
         assert rpc_raw(hosted, _token(private_key, str(a.user_id)), "tools/list").status_code == 401  # no workos identity
 

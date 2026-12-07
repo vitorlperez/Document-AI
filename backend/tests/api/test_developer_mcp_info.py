@@ -16,7 +16,7 @@ def test_mcp_info_reports_unconfigured_server_without_guessing_url(admin_api):  
     assert response.json() == {
         "configured": False, "resource_url": None, "issuer_url": None,
         "transport": "streamable-http", "static_key_enabled": False,
-        "tools": ["search", "fetch", "list_sources"],
+        "tools": ["search", "fetch", "list_sources", "list_documents"],
     }
 
 

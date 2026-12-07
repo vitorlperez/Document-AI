@@ -27,6 +27,7 @@ from app.knowledge.retrieval import (
     MAX_SEARCH_LIMIT,
     ChunkRow,
     RetrievalService,
+    SearchFilters,
     SearchHit,
     candidate_depth,
 )
@@ -112,7 +113,7 @@ class HybridRetriever:
 
     def search(
         self, *, scope: OrganizationScope, user_id: UUID, query: str, selection: QuestionSelection | None,
-        limit: int = 10,
+        limit: int = 10, filters: SearchFilters | None = None,
     ) -> list[SearchHit]:
         LibraryService(self.session).require_member(scope=scope, user_id=user_id)
         access = SpaceAccessResolver(self.session).resolve(scope=scope, user_id=user_id)
@@ -121,12 +122,12 @@ class HybridRetriever:
             return []
         limit = max(1, min(limit, MAX_SEARCH_LIMIT))
         depth = max(MIN_CANDIDATE_DEPTH, candidate_depth(limit))
-        lexical = self._lexical._lexical_chunks(scope, selection, access, terms, depth=depth)
-        semantic = self._semantic_chunks(scope, selection, access, query, depth=depth)
+        lexical = self._lexical._lexical_chunks(scope, selection, access, terms, depth=depth, filters=filters)
+        semantic = self._semantic_chunks(scope, selection, access, query, depth=depth, filters=filters)
         rows = lexical if not semantic else self._fuse(lexical, semantic)
         return self._lexical._to_hits(rows, terms, access, limit=limit)
 
-    def _semantic_chunks(self, scope, selection, access, query: str, *, depth: int) -> list[ChunkRow]:
+    def _semantic_chunks(self, scope, selection, access, query: str, *, depth: int, filters=None) -> list[ChunkRow]:
         """Best chunks by meaning as rows (best first); ``[]`` on any fallback reason."""
         if self.embedder is None:
             return []
@@ -137,7 +138,7 @@ class HybridRetriever:
                 vector = self.embedder.embed(texts=[query[:QUERY_EMBED_CHARS]])[0]
             self._validate(vector)
             with self.session.begin_nested():  # a database error here must not poison the session the lexical side uses
-                return self._vector_rows(scope, selection, access, vector, depth=depth)
+                return self._vector_rows(scope, selection, access, vector, depth=depth, filters=filters)
         except _FALLBACK_ERRORS as error:
             logger.warning("search_hybrid_fallback reason=%s", type(error).__name__)  # never the query text
             return []
@@ -148,8 +149,8 @@ class HybridRetriever:
         if self.session.get_bind().dialect.name == "postgresql" and len(vector) != EMBEDDING_DIMENSIONS:
             raise ValueError("unexpected embedding dimensions")
 
-    def _vector_rows(self, scope, selection, access, vector: list[float], *, depth: int) -> list[ChunkRow]:
-        filters = [*self._lexical._scoped(scope, selection, access), DocumentChunk.embedding_model == EMBEDDING_MODEL]
+    def _vector_rows(self, scope, selection, access, vector: list[float], *, depth: int, filters=None) -> list[ChunkRow]:
+        filters = [*self._lexical._scoped(scope, selection, access, filters), DocumentChunk.embedding_model == EMBEDDING_MODEL]
         similarity = self.similarity or default_similarity(self.session)
         scores = similarity.top(self.session, filters=filters, question_embedding=vector, limit=depth)
         ranked = {chunk_id: score for chunk_id, score in scores.items() if score >= VECTOR_MIN_SIMILARITY}
