@@ -29,7 +29,9 @@ from app.spaces.service import SpaceNotFound
 MCP_TOOL_NAMES = ("search", "fetch", "list_sources", "list_documents")
 TITLE_CHARS = 300
 SEARCH_LIMIT = 10
-SEARCH_WINDOW = MAX_SEARCH_LIMIT  # every page re-runs the same ranked window and slices it: stable order, no deeper candidates
+# Every page re-runs the same ranked window (limit fixed at the hybrid cap) and slices it, so the order is stable between
+# pages. Cost: hybrid derives candidate depth max(50, 5 x limit) = 100 chunks per side, deeper than a limit-10 search (50).
+SEARCH_WINDOW = MAX_SEARCH_LIMIT
 MAX_PAGE_LIMIT = MAX_SEARCH_LIMIT
 MAX_PROVIDER_CHARS = 64
 

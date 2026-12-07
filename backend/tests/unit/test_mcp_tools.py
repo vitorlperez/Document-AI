@@ -270,13 +270,17 @@ def test_search_cursor_gives_page_two_without_repeats_and_rejects_tampering(fact
                 tools.run_search(session, _principal(a), "Aurora", limit=2, cursor=bad)
 
 
-def test_search_cursor_never_leaks_across_tenants(factory):
+def test_search_cursor_cannot_widen_access_across_tenants(factory):
     a, b = seed_tenant(factory, "A", "Aurora"), seed_tenant(factory, "B", "Aurora")
-    _add_documents(factory, b, [(f"b{index}.pdf", "Aurora", None) for index in range(3)])
+    a_ids = {str(a.document_id), *(str(i) for i in _add_documents(factory, a, [(f"a{n}.pdf", "Aurora", None) for n in range(3)]))}
+    b_ids = {str(b.document_id), *(str(i) for i in _add_documents(factory, b, [(f"b{n}.pdf", "Aurora", None) for n in range(3)]))}
     with factory() as session:
-        cursor = tools.run_search(session, _principal(b), "Aurora", limit=2)["next_cursor"]
-        page = tools.run_search(session, _principal(a), "Aurora", limit=2, cursor=cursor)  # same hash, A's own scope
-    assert [r["id"] for r in page["results"]] <= [str(a.document_id)]
+        b_page1 = tools.run_search(session, _principal(b), "Aurora", limit=2)
+        assert {r["id"] for r in b_page1["results"]} <= b_ids and b_page1["next_cursor"]
+        # B's cursor is valid for the same query; used by A it must read A's scope from position 2, never B's documents
+        a_page = tools.run_search(session, _principal(a), "Aurora", limit=2, cursor=b_page1["next_cursor"])
+    ids = {r["id"] for r in a_page["results"]}
+    assert ids and ids <= a_ids and ids.isdisjoint(b_ids)
 
 
 def test_list_documents_pages_by_name_with_stable_cursor(factory):

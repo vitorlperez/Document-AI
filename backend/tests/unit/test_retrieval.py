@@ -107,3 +107,49 @@ def test_fetch_offset_at_end_is_empty_and_outside_is_invalid(factory):
         for bad in (-1, 6):
             with pytest.raises(InvalidOffset):
                 service.fetch(scope=principal.scope, user_id=a.user_id, document_id=a.document_id, selection=selection, offset=bad)
+
+
+def _overlapping_chunks(words: int, size: int = 500, step: int = 440) -> list[str]:
+    """Ingestion-like chunks: ``size`` words, ``size - step`` of them repeated from the previous chunk."""
+    import random
+
+    rng = random.Random(7)
+    vocabulary = [f"w{rng.randint(0, 40_000)}" for _ in range(words)]
+    return [" ".join(vocabulary[start : start + size]) for start in range(0, words, step)]
+
+
+def test_linear_assembly_equals_the_reference_join():
+    from app.knowledge.questions import join_overlapping_text
+    from app.knowledge.retrieval import _tail_join
+
+    chunks = _overlapping_chunks(8_000)
+    chunks += [chunks[3], "  ".join(chunks[5].split()[:50]), "novo  trecho\n sem\tsobreposição", "", "   "]  # duplicates, blanks, odd gaps
+    reference = linear = ""
+    for chunk in chunks:
+        reference = join_overlapping_text(reference, chunk) if reference else chunk
+        linear = _tail_join(linear, chunk) if linear else chunk
+    assert linear == reference
+
+
+def test_fetch_of_a_600k_document_assembles_in_linear_time(factory):
+    import time
+
+    from app.knowledge.questions import join_overlapping_text
+
+    chunks = _overlapping_chunks(110_000)
+    expected = ""
+    started = time.perf_counter()
+    for chunk in chunks:
+        expected = join_overlapping_text(expected, chunk) if expected else chunk
+    reference_seconds = time.perf_counter() - started
+    assert len(expected) > 600_000
+    a = seed_tenant(factory, "A", "x")
+    _seed_long_document(factory, a, chunks)
+    with factory() as session:
+        principal, selection = _ctx(session, a)
+        started = time.perf_counter()
+        page = RetrievalService(session).fetch(
+            scope=principal.scope, user_id=a.user_id, document_id=a.document_id, selection=selection, offset=500_000)
+        elapsed = time.perf_counter() - started
+    assert page.total_chars == len(expected) and page.text == expected[500_000:500_000 + MAX_FETCH_CHARS]
+    assert elapsed < max(2.0, reference_seconds / 3), (elapsed, reference_seconds)  # quadratic assembly took seconds

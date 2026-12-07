@@ -1,5 +1,6 @@
 """Evidence retrieval without generation, always tenant/member scoped (search and fetch tools)."""
 
+import re
 import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
@@ -29,6 +30,35 @@ CANDIDATES_PER_RESULT = 5  # lexical chunks fetched per requested hit; hybrid.py
 
 # One ranked chunk row: (Document, DocumentChunk, score, DataSource.provider, WorkspaceFolder.source_id)
 ChunkRow = Row[tuple[Document, DocumentChunk, float, str | None, UUID]]
+
+
+def _tail_join(left: str, right: str) -> str:
+    """``join_overlapping_text(left, right)`` in time proportional to ``right``, not to ``left``.
+
+    The join only reads the whole ``left`` for the two substring checks (C-speed ``in``) and, for the overlap, its last
+    ``len(right words)`` tokens. So the overlap runs on a tail of ``left`` that starts at a word boundary and holds at
+    least that many whole words (grown until it does), and the untouched head is glued back. Same result as the
+    reference join; the tests compare both on a 300k document.
+    """
+    if right in left:
+        return left
+    if left in right:
+        return right
+    need = len(re.findall(r"\S+", right)) + 1
+    size = 2 * len(right) + 64
+    while size < len(left):
+        tail = left[-size:]
+        match = re.search(r"\s", tail)
+        if match is not None:
+            tail_start = len(left) - size + match.end()
+            tail = left[tail_start:]
+            if len(re.findall(r"\S+", tail)) >= need:
+                joined = join_overlapping_text(tail, right)
+                if joined.startswith(tail.rstrip()):  # defensive: the join only ever extends or trims trailing blanks
+                    return left[:tail_start] + joined
+                break
+        size *= 2
+    return join_overlapping_text(left, right)
 
 
 def candidate_depth(limit: int) -> int:
@@ -220,7 +250,7 @@ class RetrievalService:
             .where(DocumentChunk.document_id == document.id, DocumentChunk.organization_id == scope.organization_id)
             .order_by(DocumentChunk.position)
         ):
-            text = join_overlapping_text(text, chunk_text) if text else chunk_text
+            text = _tail_join(text, chunk_text) if text else chunk_text
         clean = strip_invisible(text)
         if offset < 0 or offset > len(clean):
             raise InvalidOffset
