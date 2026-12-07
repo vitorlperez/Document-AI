@@ -134,14 +134,12 @@ def test_linear_assembly_equals_the_reference_join():
 def test_fetch_of_a_600k_document_assembles_in_linear_time(factory):
     import time
 
-    from app.knowledge.questions import join_overlapping_text
+    from app.knowledge.retrieval import _tail_join
 
     chunks = _overlapping_chunks(110_000)
     expected = ""
-    started = time.perf_counter()
-    for chunk in chunks:
-        expected = join_overlapping_text(expected, chunk) if expected else chunk
-    reference_seconds = time.perf_counter() - started
+    for chunk in chunks:  # _tail_join equals the reference join (test_linear_assembly_equals_the_reference_join)
+        expected = _tail_join(expected, chunk) if expected else chunk
     assert len(expected) > 600_000
     a = seed_tenant(factory, "A", "x")
     _seed_long_document(factory, a, chunks)
@@ -152,4 +150,4 @@ def test_fetch_of_a_600k_document_assembles_in_linear_time(factory):
             scope=principal.scope, user_id=a.user_id, document_id=a.document_id, selection=selection, offset=500_000)
         elapsed = time.perf_counter() - started
     assert page.total_chars == len(expected) and page.text == expected[500_000:500_000 + MAX_FETCH_CHARS]
-    assert elapsed < max(2.0, reference_seconds / 3), (elapsed, reference_seconds)  # quadratic assembly took seconds
+    assert elapsed < 3.0, elapsed  # linear assembly takes ~0.2 s; the quadratic one took 5-17 s
